@@ -1,20 +1,15 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AdminSessionGuard } from '../admin-auth/public.js';
 import type { Principal } from '../auth/auth.service.js';
+import { aiTemporarilyDisabled } from '../../shared/http/ai-disabled.js';
 import { adminFreeAiGrantSchema } from './admin-free-ai.contracts.js';
 import { AdminFreeAiService } from './admin-free-ai.service.js';
 
 type Request = FastifyRequest & { principal: Principal };
 type Schema = Extract<NonNullable<Parameters<typeof ApiBody>[0]>, { schema: unknown }>['schema'];
-const parseId = (value: string) => {
-    const parsed = z.uuid().safeParse(value);
-    if (!parsed.success) throw new BadRequestException();
-    return parsed.data;
-};
-
 @ApiTags('admin-free-ai')
 @ApiCookieAuth('meal_admin')
 @UseGuards(AdminSessionGuard)
@@ -22,10 +17,16 @@ const parseId = (value: string) => {
 export class AdminFreeAiController {
     constructor(private readonly service: AdminFreeAiService) {}
 
+    private disabled() {
+        void this.service;
+        return aiTemporarilyDisabled();
+    }
+
     @Get(':id')
     @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
     view(@Param('id') id: string) {
-        return this.service.view(parseId(id));
+        void id;
+        return this.disabled();
     }
 
     @Post(':id/grants')
@@ -33,6 +34,9 @@ export class AdminFreeAiController {
     @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
     @ApiBody({ schema: z.toJSONSchema(adminFreeAiGrantSchema, { io: 'input', target: 'openapi-3.0' }) as Schema })
     grant(@Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
-        return this.service.grant(parseId(id), body, req.principal, req.id);
+        void id;
+        void body;
+        void req;
+        return this.disabled();
     }
 }

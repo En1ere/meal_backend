@@ -6,6 +6,9 @@ import { test } from 'node:test';
 import { createApp } from '../src/app/create-app.js';
 import { readConfig } from '../src/app/config.js';
 import { AuthService } from '../src/modules/auth/public.js';
+import { AdminAiController, type AdminAiService } from '../src/modules/admin-ai/public.js';
+import { AdminFreeAiController, type AdminFreeAiService } from '../src/modules/admin-free-ai/public.js';
+import { AiAppealsController, type AiAppealsService } from '../src/modules/ai-appeals/public.js';
 import { AiController, type AiService } from '../src/modules/ai/public.js';
 import { AiV2Controller, type AiV2OrchestratorService } from '../src/modules/ai-meal-plan/public.js';
 import { AiTemporarilyDisabledException } from '../src/shared/http/ai-disabled.js';
@@ -127,6 +130,7 @@ void test('public AI controllers fail closed while AI is temporarily disabled', 
 
         const responses = await Promise.all([
             app.inject({ method: 'GET', url: '/api/v1/ai/capabilities', headers }),
+            app.inject({ method: 'GET', url: '/api/v1/ai/appeals', headers }),
             app.inject({ method: 'POST', url: '/api/v1/ai/v2/preview', headers, payload: {} }),
         ]);
         for (const response of responses) {
@@ -149,6 +153,9 @@ void test('every disabled AI controller method stops before touching its service
     const request = {} as never;
     const ai = new AiController(poison<AiService>());
     const v2 = new AiV2Controller(poison<AiV2OrchestratorService>());
+    const appeals = new AiAppealsController(poison<AiAppealsService>());
+    const adminAi = new AdminAiController(poison<AdminAiService>());
+    const adminFreeAi = new AdminFreeAiController(poison<AdminFreeAiService>());
     const calls = [
         () => ai.capabilities(request),
         () => ai.balance(request),
@@ -168,6 +175,12 @@ void test('every disabled AI controller method stops before touching its service
         () => v2.preview(request, {}),
         () => v2.run(request, {}),
         () => v2.operation(request, '00000000-0000-4000-8000-000000000001'),
+        () => appeals.list(request),
+        () => appeals.create(request, {}),
+        () => appeals.detail(request, '00000000-0000-4000-8000-000000000001'),
+        () => adminAi.read(request),
+        () => adminFreeAi.view('00000000-0000-4000-8000-000000000001'),
+        () => adminFreeAi.grant('00000000-0000-4000-8000-000000000001', {}, request),
     ];
 
     for (const call of calls) assert.throws(call, AiTemporarilyDisabledException);

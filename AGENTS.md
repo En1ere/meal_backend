@@ -24,7 +24,8 @@
 - границы модулей — `src/contexts/`, `docs/architecture/`, `scripts/check-architecture.mjs`;
 - база данных — `database/`, `docs/DATABASE_TESTING.md`, `docs/transfer-migrations.md`;
 - локальный запуск — `docs/LOCAL_DEVELOPMENT.md`; первый admin — `docs/FIRST_ADMIN.md`;
-- production и эксплуатация — `docs/DEPLOYMENT.md`, `docs/operational-maintenance.md`, `docs/observability-runbook.md`, `docs/backup-recovery.md`;
+- полный автономный деплой всех компонентов — `DEPLOY.md`;
+- production и эксплуатационные детали — `docs/DEPLOYMENT.md`, `docs/operational-maintenance.md`, `docs/observability-runbook.md`, `docs/backup-recovery.md`;
 - медиа/OCR — `docs/MEDIA_STORAGE.md`, `docs/OCR_PREVIEW.md`, `resources/ocr/README.md`;
 - email/push — `docs/ACCOUNT_MAIL_RUNBOOK.md`, `docs/WEB_PUSH.md`;
 - AI — `docs/product/ai.md`, `docs/architecture/AI_INTERACTION_V1.md` и целевой AI ADR;

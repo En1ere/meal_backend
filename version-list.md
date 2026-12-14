@@ -1,5 +1,11 @@
 # Backend version-list
 
+0.0.310 - 14.12.2026 | время не фиксируется - Добавлен корневой `DEPLOY.md`: автономный агентский runbook серверного развёртывания PostgreSQL, backend, frontend и admin с immutable images, TLS/Nginx, миграциями, smoke/rollback и безопасной retention-политикой одной подтверждённой копии БД.
+
+0.0.309 - 14.12.2026 | время не фиксируется - Весь оставшийся AI HTTP-контур временно закрыт fail-closed: пользовательские appeals и административные AI/Free AI controllers после своей auth boundary возвращают `503 AI_TEMPORARILY_DISABLED` и не вызывают сервисы. OpenAPI-маршруты сохранены для совместимости.
+
+0.0.308 - 14.12.2026 | время не фиксируется - Acceptance-каталог синхронизирован с очищенными frontend/admin manual-сценариями и скрытой AI-функциональностью. Dev-only `eslint` и `typescript-eslint` обновлены до 10.17.0/8.75.0; общий npm audit очищен от 8 moderate advisory.
+
 0.0.307 - 14.12.2026 | время не фиксируется - Публичные AI-контроллеры временно переведены в fail-closed `503 AI_TEMPORARILY_DISABLED` без вызова сервисов и provider; admin API и AI appeals не менялись. `AGENTS.md` сокращён до карты структуры и точечной маршрутизации к документам. Удалены закрытые handoff/checkpoint/activation документы и неиспользуемый re-export; исправлены ссылки в master/testing/architecture docs, AI worker runbook сжат до статуса и checklist включения. ESLint теперь покрывает JS/MJS/CJS/TS, проверяет type-only imports и unused-disable directives, а общие stylistic-правила и раздельные lint/format check/fix scripts адаптированы из `staff_management_frontend` без React/CSS/browser-части.
 
 0.0.306 - 20.11.2026 | 14:33 - Добавлен безопасный полноценный локальный запуск без моков: fresh-only PostgreSQL 18 bootstrap с постоянными данными, 42 миграциями, справочниками, least-privilege ролью и автоматически созданным закрытым окружением; единый launcher поднимает backend, основной frontend и админку в real-режиме и выполняет integration smoke. Обновлены понятные инструкции создания базы и первого администратора, admin bootstrap/recovery теперь автоматически читают локальное окружение; добавлены регрессионные проверки. Реальная база текущей проверкой не создавалась.

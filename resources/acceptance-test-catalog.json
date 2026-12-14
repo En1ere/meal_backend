@@ -1,6 +1,6 @@
 {
     "schemaVersion": 1,
-    "catalogVersion": "2026-11-20.c988828a0992",
+    "catalogVersion": "2026-11-20.391501da2726",
     "publishedOn": "2026-11-20",
     "groups": [
         {
@@ -1132,6 +1132,23 @@
             "displayCode": "ADMIN-16",
             "group": "admin",
             "order": 16,
+            "title": "Временно отключённый AI-контур",
+            "steps": [
+                "Открыть /admin/ai: отображается сообщение о временном отключении без loading/error состояния и кнопки обновления.",
+                "В карточке пользователя открыть раздел пользователей: вместо баланса и формы выдачи Free AI отображается заглушка.",
+                "В Network не должно быть запросов к /api/v1/admin/ai и /api/v1/admin/free-ai/**.",
+                "В mock-режиме прямой запрос к этим маршрутам возвращает 503, а не тестовые AI-данные или успешную выдачу квоты."
+            ],
+            "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
+            "sourceFile": "meal_admin/ADMIN_TESTING.md",
+            "sourceAnchor": "16-временно-отключённый-ai-контур",
+            "sourceChecksum": "07f636d9a0649a430cd27d300f67a4013ecab6254a3ffb96e0a923ca2c15502f"
+        },
+        {
+            "id": "admin.completion",
+            "displayCode": "ADMIN-17",
+            "group": "admin",
+            "order": 17,
             "title": "Обязательные сквозные сценарии с frontend",
             "steps": [
                 "Рецепт: frontend создаёт и отправляет редакцию → admin видит точную revision → approve → frontend показывает опубликованную версию → hide/unpublish убирает её без удаления истории автора.",
@@ -1142,44 +1159,8 @@
             ],
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_admin/ADMIN_TESTING.md",
-            "sourceAnchor": "16-обязательные-сквозные-сценарии-с-frontend",
-            "sourceChecksum": "61c4ef11fb8300e15e0cd9cbe21054833bfa4df70d413b3080b9674ecdbe597c"
-        },
-        {
-            "id": "admin.completion",
-            "displayCode": "ADMIN-17",
-            "group": "admin",
-            "order": 17,
-            "title": "Критерии завершения",
-            "steps": [
-                "Войти администратором с MFA и открыть /admin/testing прямой ссылкой и через «Система → Тестирование».",
-                "Убедиться, что загружены все четыре группы: БД, Backend/API, админка и frontend. Количество кейсов и общий прогресс должны совпадать с ответом backend.",
-                "Проверить поиск по коду, названию и тексту шага; последовательно применить каждый фильтр статуса. «Сбросить фильтры» возвращает полный список.",
-                "Свернуть и раскрыть каждую группу. Выбранный кейс имеет aria-current, а кнопка группы — корректный aria-expanded.",
-                "«Назад» и «Сохранить и далее» работают в порядке текущего видимого списка. На последнем/первом элементе переход не создаёт ошибку и не теряет черновик.",
-                "Для непроверенного кейса выбрать «Пройдено», добавить комментарий и нажать «Сохранить». До подтверждения backend общий прогресс не меняется.",
-                "Перезагрузить страницу: статус, комментарий, версия, проверивший администратор и время должны сохраниться.",
-                "Повторить для «Частично» и «Не пройдено». Комментарий ограничен 1000 символами; лишний текст не отправляется.",
-                "Нажать «Вернуть на проверку»: статус становится «Не проверено», комментарий остаётся, а audit/history не удаляются.",
-                "На исходно непроверенном кейсе изменить draft и нажать «Отменить изменения»: серверная mutation не выполняется.",
-                "Открыть один кейс двумя администраторами. Сохранить в первой вкладке, затем во второй: stale version возвращает 409/412, серверное состояние перечитывается, локальный draft второй вкладки остаётся.",
-                "Имитировать обрыв после отправки mutation. Если readback подтверждает тот же status/comment и новую version, UI считает операцию завершённой; иначе предлагает только точный повтор прежнего payload/idempotency key.",
-                "При 403 показать отсутствие права без предложения повторять. При initial GET error — retry; при background refetch error — сохранить stale UI с предупреждением.",
-                "Изменить текст кейса/его source checksum в тестовом каталоге: прежний результат не должен считаться актуальным, но история остаётся в БД.",
-                "Проверить coffee-light, coffee-dark, nature-light, nature-dark: поверхности, границы, selected/status states и CTA используют только semantic tokens дизайн-системы.",
-                "На desktop сравнить двухпанельную композицию с утверждённым вариантом 2. При 390×844 список и детали располагаются последовательно, status cards — в одну колонку, горизонтальной прокрутки нет.",
-                "Пройти экран клавиатурой: поиск, фильтр, группы, кейсы, radios, textarea и actions доступны в логичном порядке с заметным focus.",
-                "Проверить loading, empty, no-filter-results, stale, forbidden, conflict и unknown-outcome состояния; каждое объясняет последствия и следующий шаг.",
-                "Все блоки пройдены в desktop и mobile хотя бы в одной светлой и одной тёмной теме.",
-                "Нет необъяснимых 4xx/5xx, ошибок console, двойных mutations и потери введённых данных.",
-                "Все destructive-команды выполнены только на одноразовых фикстурах и подтверждены readback/audit.",
-                "Внешние интеграции без настроенных провайдеров явно fail-closed.",
-                "После теста стенд очищен или восстановлен до зафиксированного baseline."
-            ],
-            "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
-            "sourceFile": "meal_admin/ADMIN_TESTING.md",
-            "sourceAnchor": "17-критерии-завершения",
-            "sourceChecksum": "fac33b30afedc8d4c52ceab9b9ae0d661d5c669a16a9f8c8df6101b64d19f2b5"
+            "sourceAnchor": "17-обязательные-сквозные-сценарии-с-frontend",
+            "sourceChecksum": "df903ff03be46fb32a919e6d5de8e5a56b57e5b2c087b16e5cfaeee6aff2438f"
         },
         {
             "id": "frontend.prerequisites",
@@ -1504,20 +1485,17 @@
             "displayCode": "FRONTEND-18",
             "group": "frontend",
             "order": 18,
-            "title": "AI",
+            "title": "Скрытая AI-функциональность",
             "steps": [
-                "/ai: каталог всех задач и capability по тарифу; malformed capability response закрывает действие и предлагает retry.",
-                "Обычный prompt работает без special-category consent; персональный контекст требует актуальное юридическое согласие.",
-                "Два бесплатных уточнения не списывают баланс; следующее списывает один десятиминутный интервал. Параллельные вкладки не списывают дважды.",
-                "Отзыв согласия между preview и run не списывает средства и сохраняет draft.",
-                "Archive conflict требует refresh; чужая conversation недоступна.",
-                "Appeal после 503 сохраняет объяснение и отправляется только по явному retry; appeal detail приватен.",
-                "Ошибка/невалидный ответ внешнего провайдера fail-closed и не расходует квоту."
+                "/ai, /ai/<id>, /ai/history, /ai/balance, /ai/appeals и /ai/appeals/<id> должны возвращать 404 на desktop и mobile.",
+                "Ссылок и элементов AI не должно быть в навигации, about, search, help, pricing, subscription, family, Pro, privacy, support и notifications.",
+                "В Network не должно быть запросов к /api/v1/ai и /api/v1/ai/**.",
+                "В mock-режиме аутентифицированный прямой запрос к AI endpoint возвращает 503 AI_TEMPORARILY_DISABLED; анонимный сохраняет auth boundary."
             ],
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_frontend/FRONTEND_TESTING.md",
-            "sourceAnchor": "18-ai",
-            "sourceChecksum": "a9cf7ea552df806ee359828c98a48f27c237b7a543588f583ad4c8f91d653db0"
+            "sourceAnchor": "18-скрытая-ai-функциональность",
+            "sourceChecksum": "e64bdf07c175443c3c6f61994cc1428ebfd5a4e244ca362c50256c97061fdb67"
         },
         {
             "id": "frontend.pro-data",
@@ -1616,14 +1594,14 @@
                 "Frontend: автор создаёт продукт/рецепт и отправляет на модерацию. До решения заявка приватна и имеет pending status.",
                 "Admin: модератор назначает заявку, сравнивает данные, approve/reject/request changes.",
                 "Frontend: после обновления решение и комментарий видны автору; approved сущность появляется публично, rejected не появляется.",
-                "Frontend: пользователь создаёт support ticket/report/AI appeal. Admin обрабатывает; клиент показывает статус/ответ без внутренних полей.",
+                "Frontend: пользователь создаёт support ticket/report. Admin обрабатывает; клиент показывает статус/ответ без внутренних полей.",
                 "Admin ограничивает аккаунт/скрывает рецепт. Уже открытая клиентская вкладка после следующего запроса теряет write-доступ; чтение остаётся только там, где разрешено контрактом.",
                 "Проверяйте requestId, audit trail и отсутствие двойного эффекта при retry на обеих сторонах."
             ],
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_frontend/FRONTEND_TESTING.md",
             "sourceAnchor": "24-сквозные-frontend-admin-сценарии",
-            "sourceChecksum": "d58d80d7429f183b2316c343b70354644d9bec8ef4b394b6237831233bcdc2b9"
+            "sourceChecksum": "5ac858bc0a382d16867173204e1358874e6735f274e436aa0abc13ee8ead113a"
         },
         {
             "id": "frontend.visual-matrix",
@@ -1642,7 +1620,7 @@
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_frontend/FRONTEND_TESTING.md",
             "sourceAnchor": "25-финальная-визуальная-матрица",
-            "sourceChecksum": "0c4fb5291c5547601f35c0da39261c948a56125d44a9e3d0b5845c8ce2ea28ad"
+            "sourceChecksum": "2247dd08e72425678161fc940c9ce6b5ccc5c5a53f8acf4eac1dd8d6ac5debb4"
         },
         {
             "id": "frontend.performance",
@@ -1654,14 +1632,14 @@
                 "Запустите полный mock E2E командой npm run test:e2e:front с QA_OUTPUT_DIR внутри разрешённого временного каталога. Runner обязан давать свежий Next-процесс каждому browser-проекту, route-heavy кейсы выполнять пакетами не более четырёх логических сценариев, а каждый chunk полной route matrix — в отдельном процессе; рост памяти единого dev compiler graph не считается клиентской утечкой, но каждый пакет должен завершаться освобождением процесса.",
                 "Выполните npm run test:e2e:front:production: /dev/mailbox и /dev/ui возвращают 404 на desktop/mobile. Затем npm run test:performance:budget. Gate обязан подтвердить: не более 196 JS-файлов и 170 уникальных SHA-256 payloads; 900 КБ raw/140 КБ gzip на крупнейший файл; 3,8 МБ raw/1 МБ gzip суммарно; не более 28 JS requests и 390 000 gzip bytes для любого app page; server-only маркеры отсутствуют. Per-route расчёт должен охватывать все page paths из Next app-paths-manifest и использовать union build-manifest.rootMainFiles с chunk paths соответствующего client-reference manifest. Baseline после route-group консолидации: 192/166 файлов, максимум 26 requests и 374 521 gzip bytes; thresholds дают небольшой headroom и не заменяют byte caps.",
                 "В production build на Slow 4G + 4× CPU измерьте /about, /pricing и auth: p75 LCP ≤2,5 с, FCP ≤2 с, CLS ≤0,1, DCL ≤2,5 с. Ошибки ресурсов, console/page errors и повторные бесконечные запросы недопустимы.",
-                "После UI-login выполните не менее 24 переходов home ↔ inventory и отдельный 30-минутный цикл home/inventory/AI на desktop/mobile. После прогрева и forced GC сравните JS heap, DOM nodes, documents и listeners. Допустимо ограниченное плато; линейный рост, удержанные documents и рост listeners на каждый переход — FAIL.",
+                "После UI-login выполните не менее 24 переходов home ↔ inventory и отдельный 30-минутный цикл home/inventory/plan на desktop/mobile. После прогрева и forced GC сравните JS heap, DOM nodes, documents и listeners. Допустимо ограниченное плато; линейный рост, удержанные documents и рост listeners на каждый переход — FAIL.",
                 "Не менее 20 раз откройте/закройте cooking timer, notifications, offline status, auth/MFA, import/scan и exports. Ожидается: интервалы, timeout, BroadcastChannel, worker, object URL, service-worker и window/document listeners освобождаются или остаются единственным глобальным обработчиком по контракту.",
                 "В React DevTools Profiler проверьте ввод в search/editor/chat и смену темы. Ожидается: ввод перерисовывает затронутую ветку, а не все 117 маршрутов; тема меняет токены без дублирования запросов; тяжёлые OCR/XLSX/barcode модули загружаются только на import/scan routes."
             ],
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_frontend/FRONTEND_TESTING.md",
             "sourceAnchor": "26-производительность-рендеринг-и-утечки",
-            "sourceChecksum": "fd8e583e219062ca4e6cfd07380bece43a629576515fddf6f34b4ad844dbb7ef"
+            "sourceChecksum": "59f334161085633a34f71c078041ea131593c75981aa26385dc409f0f482dfaa"
         },
         {
             "id": "frontend.recipe-revisions",

@@ -2,7 +2,9 @@
 
 NestJS/Fastify API с PostgreSQL/Kysely, OpenAPI, серверными сессиями, пользовательским и staff MFA, фоновыми операциями и fail-closed внешними адаптерами. Текущая версия берётся из `package.json`.
 
-> AI временно отключён: маршруты `AiController` и `/api/v1/ai/v2/*` отвечают `503 AI_TEMPORARILY_DISABLED` без вызова сервисов и provider. AI appeals и admin API — отдельные границы и не заглушены. Проверка и возврат функции описаны в [`docs/AI_WORKER.md`](docs/AI_WORKER.md).
+Единый автономный runbook развёртывания backend, PostgreSQL, frontend и admin находится в [`DEPLOY.md`](DEPLOY.md).
+
+> AI временно отключён: пользовательские AI/appeals и административные AI/Free AI маршруты отвечают `503 AI_TEMPORARILY_DISABLED` после своей auth boundary, без вызова сервисов и provider. Проверка и возврат функции описаны в [`docs/AI_WORKER.md`](docs/AI_WORKER.md).
 
 ## Запуск и проверки
 
