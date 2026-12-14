@@ -46,8 +46,10 @@ export async function runAdminDomainAcceptance({
     const replayIgnoringMessage = async (method, url, payload, status, label) => {
         const first = expectStatus(await request(method, url, payload), status, label);
         const second = expectStatus(await request(method, url, payload), status, `${label} replay`);
-        const { message: _firstMessage, ...firstState } = first.json().data;
-        const { message: _secondMessage, ...secondState } = second.json().data;
+        const firstState = { ...first.json().data };
+        const secondState = { ...second.json().data };
+        delete firstState.message;
+        delete secondState.message;
         assert.deepEqual(secondState, firstState, `${label}: replay state`);
         return first;
     };
@@ -80,7 +82,7 @@ export async function runAdminDomainAcceptance({
     const owner = await ownerPool.connect();
     try {
         await owner.query('begin isolation level serializable');
-        await owner.query(`update meal.sessions set admin_critical_until=now()+interval '30 minutes' where id=$1`, [
+        await owner.query("update meal.sessions set admin_critical_until=now()+interval '30 minutes' where id=$1", [
             adminSessionId,
         ]);
         await owner.query(
@@ -88,7 +90,7 @@ export async function runAdminDomainAcceptance({
              values($1,$2,$3,now()-interval '2 days',now()-interval '1 day')`,
             [ids.staleUnlock, adminSessionId, createHash('sha256').update(staleUnlockToken).digest('hex')],
         );
-        await owner.query(`insert into meal.allergens(id,code,name) values($1,$2,$3)`, [
+        await owner.query('insert into meal.allergens(id,code,name) values($1,$2,$3)', [
             ids.allergen,
             allergenCode,
             `Acceptance allergen ${suffix}`,
@@ -98,7 +100,7 @@ export async function runAdminDomainAcceptance({
              values($1,$2,'{}'::jsonb,'active',$3)`,
             [ids.variant, `Acceptance variant ${suffix}`, ingredientId],
         );
-        await owner.query(`insert into meal.brands(id,name,country_code) values($1,$2,'RU')`, [
+        await owner.query("insert into meal.brands(id,name,country_code) values($1,$2,'RU')", [
             ids.brand,
             `Acceptance brand ${suffix}`,
         ]);
@@ -318,7 +320,7 @@ export async function runAdminDomainAcceptance({
     assert.equal(staleUnlock.json().error.code, 'ADMIN_LOCKED');
     await ownerPool.query('begin isolation level serializable');
     try {
-        await ownerPool.query(`update meal.sessions set admin_critical_until=null where id=$1`, [adminSessionId]);
+        await ownerPool.query('update meal.sessions set admin_critical_until=null where id=$1', [adminSessionId]);
         await ownerPool.query('commit');
     } catch (error) {
         await ownerPool.query('rollback');
@@ -332,7 +334,7 @@ export async function runAdminDomainAcceptance({
     assert.equal(missingCritical.json().error.code, 'ADMIN_CONFIRMATION_REQUIRED');
     await ownerPool.query('begin isolation level serializable');
     try {
-        await ownerPool.query(`update meal.sessions set admin_critical_until=now()-interval '1 second' where id=$1`, [
+        await ownerPool.query("update meal.sessions set admin_critical_until=now()-interval '1 second' where id=$1", [
             adminSessionId,
         ]);
         await ownerPool.query('commit');
@@ -348,7 +350,7 @@ export async function runAdminDomainAcceptance({
     assert.equal(expiredCritical.json().error.code, 'ADMIN_CONFIRMATION_REQUIRED');
     await ownerPool.query('begin isolation level serializable');
     try {
-        await ownerPool.query(`update meal.sessions set admin_critical_until=now()+interval '30 minutes' where id=$1`, [
+        await ownerPool.query("update meal.sessions set admin_critical_until=now()+interval '30 minutes' where id=$1", [
             adminSessionId,
         ]);
         await ownerPool.query('commit');
@@ -421,7 +423,7 @@ export async function runAdminDomainAcceptance({
     assert.equal('internalNote' in rejectedData.review, false);
     assert.equal(JSON.stringify(rejectedData.review).includes('Internal rejection note'), false);
     assert.equal(JSON.stringify(rejectedData.review).includes('must-not-enter-review-axis'), false);
-    const catalogLoad = expectStatus(
+    expectStatus(
         await request('GET', `/api/v1/admin/content-workspace/catalog/${ids.productLeft}`),
         200,
         'admin content catalog load',
@@ -487,7 +489,7 @@ export async function runAdminDomainAcceptance({
     );
     await ownerPool.query('begin isolation level serializable');
     try {
-        const changed = await ownerPool.query(`update meal.brand_products set version=version+1 where id=$1`, [
+        const changed = await ownerPool.query('update meal.brand_products set version=version+1 where id=$1', [
             ids.productLeft,
         ]);
         assert.equal(changed.rowCount, 1);
@@ -531,8 +533,10 @@ export async function runAdminDomainAcceptance({
     ]);
     const merged = expectStatus(mergeResponse, 200, 'admin content merge');
     const mergedReplay = expectStatus(mergeReplayResponse, 200, 'admin content concurrent merge replay');
-    const { message: _mergedMessage, ...mergedState } = merged.json().data;
-    const { message: _mergedReplayMessage, ...mergedReplayState } = mergedReplay.json().data;
+    const mergedState = { ...merged.json().data };
+    const mergedReplayState = { ...mergedReplay.json().data };
+    delete mergedState.message;
+    delete mergedReplayState.message;
     assert.deepEqual(mergedReplayState, mergedState);
     assert.equal(merged.json().data.cards.find((item) => item.id === ids.productRight).aliasOf, ids.productLeft);
     const backupAdminRoleId = randomUUID();
@@ -574,10 +578,10 @@ export async function runAdminDomainAcceptance({
     await ownerPool.query('begin isolation level serializable');
     try {
         await ownerPool.query(
-            `update meal.staff_role_assignments set revoked_at=null,version=version+1 where id=any($1::uuid[])`,
+            'update meal.staff_role_assignments set revoked_at=null,version=version+1 where id=any($1::uuid[])',
             [revokedAdminRoleIds],
         );
-        await ownerPool.query(`update meal.staff_role_assignments set revoked_at=now(),version=version+1 where id=$1`, [
+        await ownerPool.query('update meal.staff_role_assignments set revoked_at=now(),version=version+1 where id=$1', [
             backupAdminRoleId,
         ]);
         await ownerPool.query('commit');

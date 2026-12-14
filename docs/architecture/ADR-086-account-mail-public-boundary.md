@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-11-04
 - Scope: standalone worker/library boundary closure
-- Depends on: [ADR-003](ADR-003-bounded-context-ownership-map.md)
+- Depends on: [ADR-001](ADR-001-backend-bounded-context-baseline.md)
 
 ## Context
 

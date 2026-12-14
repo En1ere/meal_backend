@@ -16,11 +16,13 @@ import {
 } from 'kysely';
 import type { DatabaseService } from '../src/infrastructure/database/database.service.js';
 import type { DatabaseSchema } from '../src/infrastructure/database/schema.generated.js';
-import {
+import type {
     MediaObjectPutRequest,
     MediaObjectReadResult,
     MediaObjectStore,
     MediaObjectLocation,
+} from '../src/modules/media-storage/public.js';
+import {
     MediaObjectStoreError,
     MediaStorageService,
     MediaStorageTokenSigner,

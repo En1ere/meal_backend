@@ -1,6 +1,6 @@
 # Ручная приёмка Backend/API Meal Planner
 
-Это последовательная программа production-like приёмки backend. Полная машинная карта операций находится в `openapi/openapi.json`, а историческая матрица покрытия — в `docs/TESTs.md`. Каждый endpoint должен быть сопоставлен с OpenAPI operation, реализацией, моделью БД, позитивным сценарием, набором отказов и хотя бы одним readback.
+Это последовательная программа production-like приёмки backend. Полная машинная карта операций находится в `contracts/openapi.json`, а историческая матрица покрытия — в `docs/TESTs.md`. Каждый endpoint должен быть сопоставлен с OpenAPI operation, реализацией, моделью БД, позитивным сценарием, набором отказов и хотя бы одним readback.
 
 ## Admin observability
 

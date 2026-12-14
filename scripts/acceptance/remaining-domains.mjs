@@ -155,7 +155,7 @@ export async function runRemainingDomainsAcceptance({
     const planEntryId = randomUUID();
     await ownerBatch([
         [
-            `insert into meal.shopping_lists(id,title,status,scope_id,created_by) values($1,$2,'active',$3,$4)`,
+            "insert into meal.shopping_lists(id,title,status,scope_id,created_by) values($1,$2,'active',$3,$4)",
             [shoppingListId, `Cost shopping ${suffix}`, privateScopeId, userId],
         ],
         [
@@ -164,7 +164,7 @@ export async function runRemainingDomainsAcceptance({
             [shoppingItemId, `Cost ingredient ${suffix}`, shoppingListId, ingredientId, unitId],
         ],
         [
-            `insert into meal.meal_plans(id,name,archived_at,scope_id,created_by) values($1,$2,null,$3,$4)`,
+            'insert into meal.meal_plans(id,name,archived_at,scope_id,created_by) values($1,$2,null,$3,$4)',
             [mealPlanId, `Cost plan ${suffix}`, privateScopeId, userId],
         ],
         [
@@ -271,7 +271,7 @@ export async function runRemainingDomainsAcceptance({
             [newsId, JSON.stringify(newsContent.pages), userId],
         ],
         [
-            `insert into meal.announcement_versions(id,revision,content,announcement_id,created_by) values($1,1,$2::jsonb,$3,$4)`,
+            'insert into meal.announcement_versions(id,revision,content,announcement_id,created_by) values($1,1,$2::jsonb,$3,$4)',
             [newsVersionId, JSON.stringify(newsContent), newsId, userId],
         ],
     ]);
@@ -494,7 +494,7 @@ export async function runRemainingDomainsAcceptance({
                 error && typeof error === 'object'
                     ? `${String(error.code ?? error.constructor?.name)}:${String(error.column ?? '')}:${String(error.constraint ?? '')}:${String(error.message ?? '').slice(0, 300)}`
                     : String(error);
-            throw new Error(`SubscriptionSettingsController_activateTrial: ${classification}`);
+            throw new Error(`SubscriptionSettingsController_activateTrial: ${classification}`, { cause: error });
         }
     const trialActivated = expectStatus(trialResponse, 200, 'subscription trial').json().data;
     assert.equal(trialActivated.current.plan, 'pro');
@@ -552,7 +552,7 @@ export async function runRemainingDomainsAcceptance({
                 error && typeof error === 'object'
                     ? `${String(error.code ?? error.constructor?.name)}:${String(error.column ?? '')}:${String(error.constraint ?? '')}:${String(error.message ?? '').slice(0, 300)}`
                     : String(error);
-            throw new Error(`SubscriptionSettingsController_commitPlus: ${classification}`);
+            throw new Error(`SubscriptionSettingsController_commitPlus: ${classification}`, { cause: error });
         }
     settings = expectStatus(plusCommitResponse, 200, 'plus commit').json().data;
     assert.equal(settings.current.plan, 'plus');

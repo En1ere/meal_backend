@@ -12,8 +12,8 @@ import {
     observabilityFilesystemScopeSchema,
 } from '../src/modules/admin-observability/public.js';
 import { AdminObservabilityService } from '../src/modules/admin-observability/public.js';
+import type { AdminObservabilityRepository } from '../src/modules/admin-observability/public.js';
 import {
-    AdminObservabilityRepository,
     observabilityMetricAllowlist,
     type ObservabilityRepositorySnapshot,
 } from '../src/modules/admin-observability/public.js';

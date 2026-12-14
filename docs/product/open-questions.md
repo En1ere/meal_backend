@@ -1,10 +1,10 @@
 # Открытые вопросы и условия запуска
 
-Часть спецификации **3.32.1**. [Master и приоритет правил](../../MEAL_PLANNER_MASTER_v3.md). Номера исходных разделов сохранены; уточнения §28 имеют прежний приоритет. История макетов и состояние реализации перенесены в архив.
+Часть спецификации **3.32.1**. [Master и приоритет правил](../MEAL_PLANNER_MASTER_v3.md). Номера исходных разделов сохранены; уточнения §28 имеют прежний приоритет. История макетов и состояние реализации перенесены в архив.
 
 ## 26.0. Актуальный production TODO на 29 октября 2026 года
 
-Согласованный бесплатный execution tracker и список данных, которые потребуются от владельца, ведутся в [`docs/PRODUCTION_FREE_WORK_PLAN.md`](../PRODUCTION_FREE_WORK_PLAN.md). Платежи, ККТ, merchant secrets и финальное утверждение реквизитов вынесены за его пределы.
+Здесь хранятся только незакрытые owner/provider-вопросы. Закрытые checkpoint-планы и журналы рабочих сессий в репозитории не ведутся.
 
 Тестовый production-like стенд использует PostgreSQL 18 и общий Docker Compose для БД, backend, frontend и admin. Source baseline — текущий `database/manifest.json`, сейчас schema v42 с target-bound encrypted-media/CDR groundwork, Web Push delivery, версионированными AI task/context policies, canonical AI operation lifecycle, 30-дневным AI content retention, additive AI policy-v4 identity, cost-zero backend execution, durable provider-dispatch evidence и zero-cost unknown projection; фактически развёрнутая schema и версии фиксируются отдельным deployment evidence после каждого rollout. TLS/Nginx на технических origins, digest-pinned GHCR images, `main`-autodeploy, backup перед backend rollout, restore drill, least-privilege runtime roles, обязательный admin MFA и container health/readiness проверяются для текущего release. Legacy application/PostgreSQL systemd units отключены. Custom-domain cutover ожидает DNS. Это закрывает инфраструктурный cutover тестового стенда, но не разрешает публичный коммерческий запуск.
 

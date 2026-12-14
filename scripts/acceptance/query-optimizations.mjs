@@ -21,7 +21,7 @@ export async function runQueryOptimizationsAcceptance({
     explain,
 }) {
     const familyScope = await ownerPool.query(
-        `select id from meal.data_scopes where kind='family' and family_id=$1 limit 1`,
+        "select id from meal.data_scopes where kind='family' and family_id=$1 limit 1",
         [familyId],
     );
     assert.equal(familyScope.rows.length, 1);
@@ -176,7 +176,7 @@ export async function runQueryOptimizationsAcceptance({
         [familyId],
     );
     const legacyFamilyNotesPlan = await explain(
-        `select id from meal.family_notes where family_id=$1 order by created_at desc,id`,
+        'select id from meal.family_notes where family_id=$1 order by created_at desc,id',
         [familyId],
     );
     const optimizedNotes = await timed(() => familyClient.request('GET', '/api/v1/family/notes?tab=active&q=needle'));
@@ -196,7 +196,7 @@ export async function runQueryOptimizationsAcceptance({
         [familyId],
     );
     const familyNoteItemsPlan = await explain(
-        `select id,note_id from meal.note_items where note_id=any($1::uuid[]) order by position,id`,
+        'select id,note_id from meal.note_items where note_id=any($1::uuid[]) order by position,id',
         [optimizedNotes.value.json().data.items.map((note) => note.id)],
     );
 

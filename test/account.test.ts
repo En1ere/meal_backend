@@ -15,6 +15,8 @@ import {
 } from '../src/modules/account/public.js';
 import { encryptSecret, hashPassword, verifyPassword } from '../src/modules/auth/crypto.js';
 import { consumeFactor, type Factor } from '../src/modules/auth/factor.js';
+import type { DatabaseService } from '../src/infrastructure/database/database.service.js';
+import type { AuthService } from '../src/modules/auth/auth.service.js';
 
 await test('new credentials require Unicode upper/lower/digit/symbol; fixture login remains compatible', async () => {
     for (const password of ['1', 'abcdefghijkl', 'Abcdefghijkl', 'Abcdefghijk1', 'ABCDEFGHIJ1!', 'abcdefghijkl1!'])
@@ -186,14 +188,14 @@ await test('password reset rate limit and token preflight run before password ha
     const database = {
         db: {},
         ready: () => Promise.resolve(true),
-    } as unknown as import('../src/infrastructure/database/database.service.js').DatabaseService;
+    } as unknown as DatabaseService;
     let denied = false;
     const auth = {
         rateLimit: () => {
             events.push('rate');
             return denied ? Promise.reject(new HttpException('limited', 429)) : Promise.resolve();
         },
-    } as unknown as import('../src/modules/auth/auth.service.js').AuthService;
+    } as unknown as AuthService;
     class Probe extends AccountService {
         override resetCheck(_value: string): Promise<{ valid: true }> {
             void _value;

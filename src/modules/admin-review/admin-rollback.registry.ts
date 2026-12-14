@@ -1,12 +1,12 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { sql, type Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
 import type { Principal } from '../auth/auth.service.js';
 import { ContentReleasesService } from '../content-releases/public.js';
 
 type Tx = Transaction<DatabaseSchema>;
-type Db = Tx | import('kysely').Kysely<DatabaseSchema>;
+type Db = Tx | Kysely<DatabaseSchema>;
 const uuid = z.uuid();
 const nullableDate = z.iso.datetime().nullable();
 const policy = z.strictObject({

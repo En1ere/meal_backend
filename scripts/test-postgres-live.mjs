@@ -157,7 +157,7 @@ try {
                     `${lifecycleFixture.userId}@example.test`,
                 ],
             );
-            await client.query(`insert into meal.data_scopes(id,kind,user_id) values($1,'private',$2)`, [
+            await client.query("insert into meal.data_scopes(id,kind,user_id) values($1,'private',$2)", [
                 lifecycleFixture.scopeId,
                 lifecycleFixture.userId,
             ]);
@@ -250,7 +250,7 @@ try {
             );
             assert.equal(inserted.rows[0].recipe_id, lifecycleFixture.recipeId);
             await client.query(
-                `update meal.recipe_publications set unpublished_at=now(),version=version+1 where id=$1`,
+                'update meal.recipe_publications set unpublished_at=now(),version=version+1 where id=$1',
                 [compatibilityPublicationId],
             );
             await client.query('commit');
@@ -314,13 +314,13 @@ try {
         ),
     );
     await expectSerializablePgCode(pool, '42501', (client) =>
-        client.query(`update meal.recipe_publications set recipe_id=$1 where id=$2`, [
+        client.query('update meal.recipe_publications set recipe_id=$1 where id=$2', [
             lifecycleFixture.otherRecipeId,
             activePublicationId,
         ]),
     );
     await expectSerializablePgCode(ownerPool, '23514', (client) =>
-        client.query(`update meal.recipe_publications set recipe_id=$1 where id=$2`, [
+        client.query('update meal.recipe_publications set recipe_id=$1 where id=$2', [
             lifecycleFixture.otherRecipeId,
             activePublicationId,
         ]),
@@ -330,7 +330,7 @@ try {
         try {
             await client.query('begin isolation level serializable');
             await client.query(
-                `update meal.recipe_publications set unpublished_at=now(),version=version+1 where id=$1`,
+                'update meal.recipe_publications set unpublished_at=now(),version=version+1 where id=$1',
                 [activePublicationId],
             );
             for (const [index, decisionId] of lifecycleFixture.decisionIds.slice(3, 5).entries())
@@ -350,7 +350,7 @@ try {
     assert.equal(
         Number(
             (
-                await pool.query(`select count(*) count from meal.recipe_publications where recipe_id=$1`, [
+                await pool.query('select count(*) count from meal.recipe_publications where recipe_id=$1', [
                     lifecycleFixture.recipeId,
                 ])
             ).rows[0].count,
@@ -395,14 +395,14 @@ try {
         const client = await ownerPool.connect();
         try {
             await client.query('begin isolation level serializable');
-            await client.query(`delete from meal.recipe_publications where recipe_id=$1`, [lifecycleFixture.recipeId]);
+            await client.query('delete from meal.recipe_publications where recipe_id=$1', [lifecycleFixture.recipeId]);
             await client.query(
                 `delete from meal.moderation_decisions where case_id in(
                    select id from meal.moderation_cases where recipe_revision_id=any($1::uuid[])
                  )`,
                 [[lifecycleFixture.revisionId, lifecycleFixture.otherRevisionId]],
             );
-            await client.query(`delete from meal.moderation_cases where recipe_revision_id=any($1::uuid[])`, [
+            await client.query('delete from meal.moderation_cases where recipe_revision_id=any($1::uuid[])', [
                 [lifecycleFixture.revisionId, lifecycleFixture.otherRevisionId],
             ]);
             await client.query('commit');
@@ -858,7 +858,7 @@ try {
         const client = await ownerPool.connect();
         try {
             await client.query('begin isolation level serializable');
-            await client.query(`insert into meal.data_scopes(id,kind,user_id,family_id) values($1,'private',$2,null)`, [
+            await client.query("insert into meal.data_scopes(id,kind,user_id,family_id) values($1,'private',$2,null)", [
                 privateScopeId,
                 userId,
             ]);
@@ -1447,13 +1447,13 @@ try {
             [largeTenantUnitId, nutritionUnitId],
         );
         const unitRows = await fixtureClient.query(
-            `select id,code from meal.units where code in ('pcs','g') order by code`,
+            "select id,code from meal.units where code in ('pcs','g') order by code",
         );
         largeTenantUnitId = unitRows.rows.find((row) => row.code === 'pcs')?.id;
         nutritionUnitId = unitRows.rows.find((row) => row.code === 'g')?.id;
         assert.ok(largeTenantUnitId, 'pcs reference unit must exist');
         assert.ok(nutritionUnitId, 'g reference unit must exist');
-        await fixtureClient.query(`insert into meal.categories(id,code,name,parent_id) values($1,$2,$3,null)`, [
+        await fixtureClient.query('insert into meal.categories(id,code,name,parent_id) values($1,$2,$3,null)', [
             largeTenantCategoryId,
             `acceptance-${suffix}`,
             'Acceptance category',
@@ -1470,7 +1470,7 @@ try {
              ) values($1,$2,'[]'::jsonb,'active','pantry',$3,$4)`,
             [activeFinanceIngredientId, `Finance ingredient ${suffix}`, largeTenantCategoryId, nutritionUnitId],
         );
-        await fixtureClient.query(`insert into meal.stores(id,name,external_ref) values($1,$2,null)`, [
+        await fixtureClient.query('insert into meal.stores(id,name,external_ref) values($1,$2,null)', [
             searchStoreId,
             `Acceptance store ${suffix}`,
         ]);
@@ -1838,7 +1838,7 @@ try {
         attachments: [{ name: 'evidence.png', mime: 'image/png', size: 10, duration: null }],
     });
     assert.equal(blockedAttachment.statusCode, 409, blockedAttachment.body);
-    const supportList = await catalogRequest('GET', `/api/v1/support?category=general&status=active&limit=20&offset=0`);
+    const supportList = await catalogRequest('GET', '/api/v1/support?category=general&status=active&limit=20&offset=0');
     assert.equal(supportList.statusCode, 200, supportList.body);
     assert.equal(
         supportList.json().data.items.some((ticket) => ticket.id === supportTicket.ticket.id),
@@ -2624,7 +2624,7 @@ try {
         stale_idempotency: 0,
     });
     const finalBatch = await pool.query(
-        `select name,quantity::text,location_id,version::int,archived_at from meal.inventory_batches where id=$1`,
+        'select name,quantity::text,location_id,version::int,archived_at from meal.inventory_batches where id=$1',
         [createdBatch.id],
     );
     assert.equal(finalBatch.rows[0].name, editedName);
@@ -3254,7 +3254,7 @@ try {
                     error && typeof error === 'object' && 'code' in error
                         ? `${String(error.code)}:${'column' in error ? String(error.column) : ''}:${'message' in error ? String(error.message).slice(0, 160) : ''}`
                         : (error?.constructor?.name ?? 'UnknownError');
-                throw new Error(`${label}: ${classification}`);
+                throw new Error(`${label}: ${classification}`, { cause: error });
             }
         }
         if (response.statusCode === 500 && operation.operationId === 'AiController_balance') {
@@ -3265,7 +3265,7 @@ try {
                     error && typeof error === 'object' && 'code' in error
                         ? `${String(error.code)}:${'column' in error ? String(error.column) : ''}:${'message' in error ? String(error.message).slice(0, 160) : ''}`
                         : (error?.constructor?.name ?? 'UnknownError');
-                throw new Error(`${label}: ${classification}`);
+                throw new Error(`${label}: ${classification}`, { cause: error });
             }
         }
         if (response.statusCode === 500 && operation.operationId === 'SubscriptionSettingsController_get') {
@@ -3276,7 +3276,7 @@ try {
                     error && typeof error === 'object' && 'code' in error
                         ? `${String(error.code)}:${'column' in error ? String(error.column) : ''}:${'message' in error ? String(error.message).slice(0, 160) : ''}`
                         : (error?.constructor?.name ?? 'UnknownError');
-                throw new Error(`${label}: ${classification}`);
+                throw new Error(`${label}: ${classification}`, { cause: error });
             }
         }
         if (response.statusCode === 500 && operation.operationId === 'ProOverviewController_get') {
@@ -3287,7 +3287,7 @@ try {
                     error && typeof error === 'object' && 'code' in error
                         ? `${String(error.code)}:${'column' in error ? String(error.column) : ''}:${'message' in error ? String(error.message).slice(0, 160) : ''}`
                         : (error?.constructor?.name ?? 'UnknownError');
-                throw new Error(`${label}: ${classification}`);
+                throw new Error(`${label}: ${classification}`, { cause: error });
             }
         }
         assert.notEqual(response.statusCode, 500, `${label}: unhandled error`);
@@ -4102,7 +4102,7 @@ try {
         const client = await pool.connect();
         try {
             await client.query('begin isolation level serializable');
-            await client.query(`update meal.sessions set admin_critical_until=$2 where id=$1`, [
+            await client.query('update meal.sessions set admin_critical_until=$2 where id=$1', [
                 issuedAdminSessionId,
                 value,
             ]);
@@ -4688,7 +4688,7 @@ try {
         try {
             await client.query('begin isolation level serializable');
             await client.query(
-                `update meal.admin_incident_states set ignored_until=now()-interval '1 second' where event_id=$1`,
+                "update meal.admin_incident_states set ignored_until=now()-interval '1 second' where event_id=$1",
                 [operationsIncidentId],
             );
             await client.query('commit');
@@ -4938,7 +4938,7 @@ try {
     const ageAccountRateLimits = async () => {
         await ownerPool.query('begin isolation level serializable');
         try {
-            await ownerPool.query(`update meal.auth_rate_limits set window_started_at=now()-interval '1 day'`);
+            await ownerPool.query("update meal.auth_rate_limits set window_started_at=now()-interval '1 day'");
             await ownerPool.query('commit');
         } catch (error) {
             await ownerPool.query('rollback');
@@ -5087,7 +5087,7 @@ try {
                 error && typeof error === 'object' && 'code' in error
                     ? `${String(error.code)}:${'column' in error ? String(error.column) : ''}:${'constraint' in error ? String(error.constraint) : ''}:${'message' in error ? String(error.message).slice(0, 200) : ''}`
                     : (error?.constructor?.name ?? 'UnknownError');
-            throw new Error(`FamilyController_acceptInvitation: ${classification}`);
+            throw new Error(`FamilyController_acceptInvitation: ${classification}`, { cause: error });
         }
     }
     assert.equal(acceptedInvite.statusCode, 200, acceptedInvite.body);
@@ -5694,7 +5694,7 @@ try {
         label: 'Ознакомиться и согласиться',
     });
     assert.equal(
-        (await pool.query(`select count(*)::int count from meal.idempotency_records where key=$1`, [blockedSubmitKey]))
+        (await pool.query('select count(*)::int count from meal.idempotency_records where key=$1', [blockedSubmitKey]))
             .rows[0].count,
         0,
     );
@@ -5782,7 +5782,7 @@ try {
     assert.equal(missingCookingEvidence.statusCode, 403, missingCookingEvidence.body);
     assert.equal(
         (
-            await pool.query(`select count(*)::int count from meal.idempotency_records where key=$1`, [
+            await pool.query('select count(*)::int count from meal.idempotency_records where key=$1', [
                 missingEvidenceKey,
             ])
         ).rows[0].count,
@@ -5842,7 +5842,7 @@ try {
     assert.equal(blockedRating.statusCode, 403, blockedRating.body);
     assert.equal(blockedRating.json().error.code, 'DISSEMINATION_CONSENT_REQUIRED');
     assert.equal(
-        (await pool.query(`select count(*)::int count from meal.idempotency_records where key=$1`, [blockedRatingKey]))
+        (await pool.query('select count(*)::int count from meal.idempotency_records where key=$1', [blockedRatingKey]))
             .rows[0].count,
         0,
     );
@@ -6437,7 +6437,7 @@ try {
     await ownerPool.query('begin isolation level serializable');
     try {
         const fastForwarded = await ownerPool.query(
-            `update meal.legal_requests set requested_at=now()-interval '2 days' where id=$1`,
+            "update meal.legal_requests set requested_at=now()-interval '2 days' where id=$1",
             [finalizeRequest.json().data.id],
         );
         assert.equal(fastForwarded.rowCount, 1);
@@ -6515,7 +6515,7 @@ try {
     await ownerPool.query('begin isolation level serializable');
     let revokedAdminRoles;
     try {
-        await ownerPool.query(`update meal.staff_role_assignments set revoked_at=null,version=version+1 where id=$1`, [
+        await ownerPool.query('update meal.staff_role_assignments set revoked_at=null,version=version+1 where id=$1', [
             backupAdminRoleId,
         ]);
         revokedAdminRoles = await ownerPool.query(
@@ -6549,10 +6549,10 @@ try {
              where id=any($1::uuid[])`,
             [revokedAdminRoles.rows.map((role) => role.id)],
         );
-        await ownerPool.query(`update meal.staff_role_assignments set revoked_at=now(),version=version+1 where id=$1`, [
+        await ownerPool.query('update meal.staff_role_assignments set revoked_at=now(),version=version+1 where id=$1', [
             backupAdminRoleId,
         ]);
-        await ownerPool.query(`delete from meal.legal_requests where id=$1`, [newerDeletionRequestId]);
+        await ownerPool.query('delete from meal.legal_requests where id=$1', [newerDeletionRequestId]);
         await ownerPool.query('commit');
     } catch (error) {
         await ownerPool.query('rollback');
@@ -6594,7 +6594,7 @@ try {
     assert.equal(
         (
             await pool.query(
-                `select count(*)::int count from meal.legal_requests where user_id=$1 and kind='account_deletion'`,
+                "select count(*)::int count from meal.legal_requests where user_id=$1 and kind='account_deletion'",
                 [finalizeClient.userId],
             )
         ).rows[0].count,
@@ -6678,7 +6678,7 @@ try {
     assert.equal(rereviewed.json().data.status, 'ready');
     assert.equal(rereviewed.json().data.version, blockedFinalize.json().data.version + 1);
     assert.equal(
-        (await pool.query(`select export_id from meal.legal_requests where id=$1`, [finalizeRequest.json().data.id]))
+        (await pool.query('select export_id from meal.legal_requests where id=$1', [finalizeRequest.json().data.id]))
             .rows[0].export_id,
         exportJobId,
     );
@@ -6703,7 +6703,7 @@ try {
                 error && typeof error === 'object' && 'code' in error
                     ? `${String(error.code)}:${'constraint' in error ? String(error.constraint) : ''}:${'message' in error ? String(error.message).slice(0, 200) : ''}`
                     : (error?.constructor?.name ?? 'UnknownError');
-            throw new Error(`AccountLifecycleController_finalize: ${classification}`);
+            throw new Error(`AccountLifecycleController_finalize: ${classification}`, { cause: error });
         }
     }
     assert.equal(finalized.statusCode, 200, finalized.body);

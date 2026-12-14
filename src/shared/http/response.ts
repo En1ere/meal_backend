@@ -14,6 +14,7 @@ import { ZodError } from 'zod';
 import { AdminLockedException, AdminConfirmationRequiredException } from '../../modules/admin-auth/public.js';
 import { TelemetryService } from '../../modules/telemetry/public.js';
 import { LegalConsentRequiredException } from '../../modules/legal-consents/public.js';
+import { AiTemporarilyDisabledException } from './ai-disabled.js';
 
 @Injectable()
 export class ResponseInterceptor implements NestInterceptor<unknown, unknown> {
@@ -67,15 +68,17 @@ export class ApiExceptionFilter implements ExceptionFilter {
             503: ['UNAVAILABLE', 'Сервис временно недоступен'],
         };
         const [code, message] =
-            exception instanceof AdminLockedException
-                ? ['ADMIN_LOCKED', 'Подтвердите вход кодом']
-                : exception instanceof AdminConfirmationRequiredException
-                  ? ['ADMIN_CONFIRMATION_REQUIRED', 'Подтвердите критичное действие кодом']
-                  : exception instanceof LegalConsentRequiredException
-                    ? [exception.code, 'Функция заблокирована до ознакомления и согласия']
-                    : (messages[status] ?? ['INTERNAL_ERROR', 'Внутренняя ошибка сервиса']);
+            exception instanceof AiTemporarilyDisabledException
+                ? [exception.code, 'Функции ИИ временно отключены']
+                : exception instanceof AdminLockedException
+                  ? ['ADMIN_LOCKED', 'Подтвердите вход кодом']
+                  : exception instanceof AdminConfirmationRequiredException
+                    ? ['ADMIN_CONFIRMATION_REQUIRED', 'Подтвердите критичное действие кодом']
+                    : exception instanceof LegalConsentRequiredException
+                      ? [exception.code, 'Функция заблокирована до ознакомления и согласия']
+                      : (messages[status] ?? ['INTERNAL_ERROR', 'Внутренняя ошибка сервиса']);
         const details = exception instanceof LegalConsentRequiredException ? exception.details : null;
-        if (status >= 500) {
+        if (status >= 500 && !(exception instanceof AiTemporarilyDisabledException)) {
             const failure =
                 exception instanceof Error
                     ? {

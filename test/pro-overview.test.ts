@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpException } from '@nestjs/common';
+import type { DatabaseConnection } from 'kysely';
 import {
-    DatabaseConnection,
     DummyDriver,
     Kysely,
     PostgresAdapter,

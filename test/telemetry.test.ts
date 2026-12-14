@@ -3,13 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { readConfig } from '../src/app/config.js';
 import { createApp } from '../src/app/create-app.js';
+import type { TelemetryRepository } from '../src/modules/telemetry/public.js';
 import {
     browserTelemetryInputSchema,
     operationalTelemetryCodeSchema,
     type SafeErrorRecord,
     type SafeMetricRecord,
     type SafeTelemetryRecord,
-    TelemetryRepository,
     TelemetryService,
 } from '../src/modules/telemetry/public.js';
 

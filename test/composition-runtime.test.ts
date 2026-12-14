@@ -59,13 +59,13 @@ import {
 import { HealthController } from '../src/modules/health/public.js';
 import { AiController, AiProvider, AiReconciliationService, AiService } from '../src/modules/ai/public.js';
 import { AiAppealsController, AiAppealsService } from '../src/modules/ai-appeals/public.js';
+import type { PostgresAccountMailOutbox } from '../src/modules/account/public.js';
 import {
     ACCOUNT_MAIL_OUTBOX,
     AccountController,
     AccountService,
     DisabledAccountMailOutbox,
     MailboxController,
-    PostgresAccountMailOutbox,
     RegistrationRiskPolicy,
     registrationRiskConfig,
     resolveAccountMailRuntime,

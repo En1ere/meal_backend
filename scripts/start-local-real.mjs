@@ -1,4 +1,4 @@
-import { access, readFile } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 const backendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workspaceRoot = resolve(backendRoot, '..');
 const frontendRoot = join(workspaceRoot, 'meal_frontend');
-const frontendAppRoot = join(frontendRoot, 'front');
 const adminRoot = join(workspaceRoot, 'meal_admin');
 const databaseScript = join(backendRoot, 'scripts', 'local-development-database.ps1');
 const backendEnvironment = join(backendRoot, '.local', 'backend.env');
@@ -83,7 +82,9 @@ async function waitFor(url, name, timeoutMs = 120_000) {
         try {
             const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
             if (response.ok) return;
-        } catch {}
+        } catch {
+            // Readiness is retried until the deadline.
+        }
         await new Promise((resolvePromise) => setTimeout(resolvePromise, 1_000));
     }
     throw new Error(`${name} не стал готов за ${Math.round(timeoutMs / 1000)} секунд: ${url}`);

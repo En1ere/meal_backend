@@ -581,7 +581,7 @@ export class ModeratorService {
             assignment: ticket.assignee_id === actor.id ? 'mine' : 'unassigned',
             context: [`Категория: ${ticket.category}`, 'Внутренние заметки и финансовые данные скрыты.'],
             related: ticket.thread_id
-                ? { id: ticket.thread_id, title: 'Связанный материал', href: `/community` }
+                ? { id: ticket.thread_id, title: 'Связанный материал', href: '/community' }
                 : null,
             messages: messages.map((message) => ({
                 id: message.id,

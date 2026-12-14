@@ -115,7 +115,7 @@ export async function runPlanningPreservesCookingAcceptance({
         return periodId;
     };
     const expire = (periodId) =>
-        ownerWrite(`update meal.subscription_periods set ends_at=now()-interval '1 minute' where id=$1`, [periodId]);
+        ownerWrite("update meal.subscription_periods set ends_at=now()-interval '1 minute' where id=$1", [periodId]);
 
     await expectError(request('GET', '/api/v1/preserves?localDate=2026-10-14', undefined, {}), 401, 'preserves auth');
     await expectError(
@@ -125,7 +125,7 @@ export async function runPlanningPreservesCookingAcceptance({
     );
     await expectError(request('GET', '/api/v1/cooking-attempts', undefined, {}), 401, 'cooking auth');
 
-    const scopeRow = await pool.query(`select id from meal.data_scopes where kind='private' and user_id=$1`, [userId]);
+    const scopeRow = await pool.query("select id from meal.data_scopes where kind='private' and user_id=$1", [userId]);
     const privateScopeId = scopeRow.rows[0].id;
     const familyRow = await pool.query(
         `select fm.family_id,ds.id scope_id from meal.family_memberships fm join meal.data_scopes ds on ds.family_id=fm.family_id
@@ -137,9 +137,9 @@ export async function runPlanningPreservesCookingAcceptance({
     const familyScopeId = familyRow.rows[0].scope_id;
 
     const acceptanceIngredientId = randomUUID();
-    const unitRow = await pool.query(`select id from meal.units where code='pcs'`);
+    const unitRow = await pool.query("select id from meal.units where code='pcs'");
     const unitId = unitRow.rows[0].id;
-    const categoryRow = await pool.query(`select primary_category_id from meal.ingredients where id=$1`, [
+    const categoryRow = await pool.query('select primary_category_id from meal.ingredients where id=$1', [
         ingredientId,
     ]);
     await ownerWrite(
@@ -303,7 +303,7 @@ export async function runPlanningPreservesCookingAcceptance({
     ).json().data;
     assert.equal(Number(preview.before), 5);
     const beforePreview = await pool.query(
-        `select remaining_quantity::text from meal.preserve_containers where id=$1`,
+        'select remaining_quantity::text from meal.preserve_containers where id=$1',
         [firstContainer.id],
     );
     assert.equal(Number(beforePreview.rows[0].remaining_quantity), 5);
@@ -398,7 +398,7 @@ export async function runPlanningPreservesCookingAcceptance({
     const outsider = await createAuthenticatedUser(app, frontendOrigin, 'planning-outsider');
     const memberProfile = randomUUID();
     await ownerWrite(
-        `insert into meal.family_profiles(id,name,family_id,linked_user_id) values($1,'Planning member',$2,$3)`,
+        "insert into meal.family_profiles(id,name,family_id,linked_user_id) values($1,'Planning member',$2,$3)",
         [memberProfile, familyId, member.userId],
     );
     await ownerWrite(
@@ -609,7 +609,7 @@ export async function runPlanningPreservesCookingAcceptance({
         ],
     );
     await ownerWrite(
-        `insert into meal.cooking_steps(id,position,status,attempt_id) values($1,0,'completed',$2),($3,0,'completed',$4)`,
+        "insert into meal.cooking_steps(id,position,status,attempt_id) values($1,0,'completed',$2),($3,0,'completed',$4)",
         [randomUUID(), statisticsAttemptA, randomUUID(), statisticsAttemptB],
     );
     const statistics = expectStatus(
@@ -872,7 +872,6 @@ export async function runPlanningPreservesCookingAcceptance({
         ),
         true,
     );
-    const proRange = { scope: 'private', view: 'calendar', date: '2026-11-01', timezone: 'UTC' };
     expectStatus(
         await request('GET', '/api/v1/meal-plan?scope=private&view=calendar&date=2026-11-01&timezone=UTC'),
         200,

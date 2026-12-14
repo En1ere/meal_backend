@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
-import { AiProvider, AiProviderError, type AiBackgroundResult } from './ai-provider.js';
+import type { AiProvider } from './ai-provider.js';
+import { AiProviderError, type AiBackgroundResult } from './ai-provider.js';
 import { aiTaskTypeSchema, type AiTaskType } from './ai.contracts.js';
 import { aiTask, aiTaskAvailable, aiTokenBudget } from './ai-orchestration.js';
 import { parseAiContextSnapshot, renderAiContext } from './ai-context.js';

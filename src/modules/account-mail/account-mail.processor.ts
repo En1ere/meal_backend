@@ -3,7 +3,8 @@ import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
 import { decryptSecret } from '../auth/crypto.js';
 import type { MailWorkerConfig } from './mail-worker.config.js';
-import { SmtpAccountMailProvider, type AccountMailKind, type SmtpOutcome } from './smtp-account-mail.js';
+import type { SmtpAccountMailProvider } from './smtp-account-mail.js';
+import { type AccountMailKind, type SmtpOutcome } from './smtp-account-mail.js';
 
 type Claimed = {
     id: string;

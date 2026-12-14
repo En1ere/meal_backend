@@ -19,8 +19,8 @@ async function applyThrough28(connectionString) {
             await client.query('begin isolation level serializable');
             await client.query(migrationSql.get(migration.version));
             if (migration.version === 1)
-                await client.query(`insert into meal.environment(name) values('test') on conflict do nothing`);
-            await client.query(`insert into meal.schema_migrations(version,checksum) values($1,$2)`, [
+                await client.query("insert into meal.environment(name) values('test') on conflict do nothing");
+            await client.query('insert into meal.schema_migrations(version,checksum) values($1,$2)', [
                 migration.version,
                 migration.sha256,
             ]);
@@ -53,12 +53,12 @@ async function seedV28(connectionString, duplicateActive) {
              values($1,$2,'Migration fixture',$3,'active',now(),true)`,
             [ids.user, `migration_${ids.user}`, `${ids.user}@example.test`],
         );
-        await client.query(`insert into meal.data_scopes(id,kind,user_id) values($1,'private',$2)`, [
+        await client.query("insert into meal.data_scopes(id,kind,user_id) values($1,'private',$2)", [
             ids.scope,
             ids.user,
         ]);
         await client.query(
-            `insert into meal.recipes(id,title,status,author_id,scope_id) values($1,'Migration fixture','published',$2,$3)`,
+            "insert into meal.recipes(id,title,status,author_id,scope_id) values($1,'Migration fixture','published',$2,$3)",
             [ids.recipe, ids.user, ids.scope],
         );
         await client.query(
@@ -104,7 +104,7 @@ async function apply29(connectionString) {
     try {
         await client.query('begin isolation level serializable');
         await client.query(migrationSql.get(29));
-        await client.query(`insert into meal.schema_migrations(version,checksum) values(29,$1)`, [migration.sha256]);
+        await client.query('insert into meal.schema_migrations(version,checksum) values(29,$1)', [migration.sha256]);
         await client.query('commit');
     } catch (error) {
         await client.query('rollback').catch(() => undefined);
@@ -173,7 +173,7 @@ export async function runRecipeLifecycleMigrationAcceptance(ownerConnectionStrin
     } finally {
         for (const database of databases) {
             await admin.query(
-                `select pg_terminate_backend(pid) from pg_stat_activity where datname=$1 and pid<>pg_backend_pid()`,
+                'select pg_terminate_backend(pid) from pg_stat_activity where datname=$1 and pid<>pg_backend_pid()',
                 [database],
             );
             await admin.query(`drop database if exists "${database}"`);

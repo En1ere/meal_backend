@@ -1,6 +1,6 @@
 {
     "name": "meal-planner-back",
-    "version": "0.0.306",
+    "version": "0.0.307",
     "private": true,
     "type": "module",
     "engines": {
@@ -17,8 +17,13 @@
         "test": "npm run build && node --test dist/test/*.test.js",
         "test:postgres": "npm run build && node scripts/test-postgres-live.mjs",
         "test:postgres:isolated": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-isolated-postgres-acceptance.ps1",
-        "lint": "eslint . && prettier --check .",
-        "format": "prettier --write .",
+        "lint:js": "eslint . --max-warnings 0",
+        "lint:js:fix": "eslint . --fix --max-warnings 0",
+        "format:check": "prettier --check .",
+        "format:fix": "prettier --write .",
+        "lint": "npm run lint:js && npm run format:check",
+        "lint:fix": "npm run lint:js:fix && npm run format:fix",
+        "format": "npm run format:fix",
         "check": "npm run check:secrets && npm run check:architecture && node scripts/generate-types.mjs --check && npm run acceptance:check && npm run typecheck && npm run lint && npm test",
         "check:architecture": "node scripts/check-architecture.mjs",
         "openapi": "npm run build && node dist/src/export-openapi.js",
@@ -74,6 +79,7 @@
     },
     "devDependencies": {
         "@eslint/js": "10.0.1",
+        "@stylistic/eslint-plugin": "5.10.0",
         "@types/node": "24.13.6",
         "@types/pg": "8.23.1",
         "@types/web-push": "3.6.4",

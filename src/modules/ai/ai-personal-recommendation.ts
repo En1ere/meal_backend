@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { aiV2PersonalRecommendationReasonCodeSchema } from './ai-v2.contracts.js';
+import type { aiV2PersonalRecommendationReasonCodeSchema } from './ai-v2.contracts.js';
 
 export const AI_V2_WEEKLY_RECOMMENDATION_LIMIT = 7 as const;
 

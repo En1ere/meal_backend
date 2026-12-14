@@ -15,11 +15,9 @@ export async function runAiProDomainAcceptance({
     headers,
     userId,
     sessionId,
-    suffix,
     privateScopeId,
     ingredientId,
     inventoryBatchId,
-    recipeId,
     revisionId,
     authorUsername,
     familyId,
@@ -128,7 +126,7 @@ export async function runAiProDomainAcceptance({
                 error && typeof error === 'object' && 'code' in error
                     ? `${String(error.code)}:${'column' in error ? String(error.column) : ''}:${'constraint' in error ? String(error.constraint) : ''}:${'message' in error ? String(error.message).slice(0, 240) : ''}`
                     : (error?.constructor?.name ?? 'UnknownError');
-            throw new Error(`PersonalizationController_onboarding: ${classification}`);
+            throw new Error(`PersonalizationController_onboarding: ${classification}`, { cause: error });
         }
     const onboarding = expectStatus(onboardingResponse, 200, 'personalization onboarding').json().data;
     assert.deepEqual(keys(onboarding), ['flow', 'status', 'step', 'totalSteps', 'version']);
@@ -487,7 +485,7 @@ export async function runAiProDomainAcceptance({
     const exportsList = expectStatus(await request('GET', '/api/v1/exports?limit=1'), 200, 'exports list').json().data;
     assert.equal(exportsList.items[0].id, exportCreated.id);
     await ownerWrite(
-        `update meal.export_jobs set status='ready',expires_at=now()+interval '10 minutes',version=version+1 where id=$1`,
+        "update meal.export_jobs set status='ready',expires_at=now()+interval '10 minutes',version=version+1 where id=$1",
         [exportCreated.id],
     );
     expectStatus(
@@ -513,12 +511,12 @@ export async function runAiProDomainAcceptance({
         operation: randomUUID(),
     };
     const aiRule = await pool.query(
-        `select id from meal.ai_rule_versions where kind='cost' order by effective_at desc limit 1`,
+        "select id from meal.ai_rule_versions where kind='cost' order by effective_at desc limit 1",
     );
     assert.equal(aiRule.rows.length, 1, 'AI cost rule fixture');
     await ownerBatch([
         [
-            `insert into meal.ai_conversations(id,title,archived_at,user_id,scope_id) values($1,$2,null,$3,$4)`,
+            'insert into meal.ai_conversations(id,title,archived_at,user_id,scope_id) values($1,$2,null,$3,$4)',
             [aiIds.conversation, 'Exact local conversation', userId, privateScopeId],
         ],
         [
@@ -719,7 +717,7 @@ export async function runAiProDomainAcceptance({
 
     // Revoke active Pro after writes: diary/nutrition/history remain readable, while fresh writes are rejected.
     await ownerWrite(
-        `update meal.subscription_periods set ends_at=now()-interval '1 second',version=version+1 where id=$1`,
+        "update meal.subscription_periods set ends_at=now()-interval '1 second',version=version+1 where id=$1",
         [proPeriodId],
     );
     const formerDiary = expectStatus(

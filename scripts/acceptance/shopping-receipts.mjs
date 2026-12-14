@@ -592,7 +592,7 @@ export async function runShoppingReceiptsAcceptance({
         'plus family receipt create',
     ).json().data.receipt;
     assert.equal(familyReceipt.status, 'draft');
-    await ownerWrite(`update meal.subscription_periods set ends_at=now()-interval '1 minute' where id=$1`, [
+    await ownerWrite("update meal.subscription_periods set ends_at=now()-interval '1 minute' where id=$1", [
         familyPeriodId,
     ]);
     await expectError(
@@ -635,7 +635,7 @@ export async function runShoppingReceiptsAcceptance({
         'active pro financial receipt',
     ).json().data.receipt;
     assert.equal(proReceipt.source.kind, 'electronic_link');
-    await ownerWrite(`update meal.subscription_periods set ends_at=now()-interval '1 minute' where id=$1`, [
+    await ownerWrite("update meal.subscription_periods set ends_at=now()-interval '1 minute' where id=$1", [
         proPeriodId,
     ]);
 

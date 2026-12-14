@@ -13,7 +13,7 @@ export async function runRecipeLifecycleAcceptance({ database, ownerPool, author
     const releases = new ContentReleasesService(database, {}, {});
     const rollback = new AdminRollbackRegistry(releases);
     const privateScope = await ownerPool.query(
-        `select id from meal.data_scopes where kind='private' and user_id=$1 limit 1`,
+        "select id from meal.data_scopes where kind='private' and user_id=$1 limit 1",
         [author.userId],
     );
     assert.equal(privateScope.rows.length, 1);
@@ -29,7 +29,7 @@ export async function runRecipeLifecycleAcceptance({ database, ownerPool, author
     await ownerPool.query('begin isolation level serializable');
     try {
         await ownerPool.query(
-            `insert into meal.recipes(id,title,status,author_id,scope_id) values($1,'Focused lifecycle','approved',$2,$3)`,
+            "insert into meal.recipes(id,title,status,author_id,scope_id) values($1,'Focused lifecycle','approved',$2,$3)",
             [recipeId, author.userId, privateScope.rows[0].id],
         );
         await ownerPool.query(
@@ -171,7 +171,7 @@ export async function runRecipeLifecycleAcceptance({ database, ownerPool, author
     await moderate(revisions[0], 'publish');
     await moderate(revisions[1], 'reject', '  Исправьте\n\tописание  ');
     let state = await ownerPool.query(
-        `select revision_id from meal.recipe_publications where recipe_id=$1 and unpublished_at is null`,
+        'select revision_id from meal.recipe_publications where recipe_id=$1 and unpublished_at is null',
         [recipeId],
     );
     assert.deepEqual(
@@ -195,14 +195,14 @@ export async function runRecipeLifecycleAcceptance({ database, ownerPool, author
     await seedRevision(revisions[2]);
     await moderate(revisions[2], 'publish');
     state = await ownerPool.query(
-        `select revision_id,unpublished_at from meal.recipe_publications where recipe_id=$1 order by published_at,id`,
+        'select revision_id,unpublished_at from meal.recipe_publications where recipe_id=$1 order by published_at,id',
         [recipeId],
     );
     assert.equal(state.rows.filter((row) => row.unpublished_at === null).length, 1);
     assert.equal(state.rows.find((row) => row.revision_id === revisions[0].id).unpublished_at !== null, true);
     assert.equal(state.rows.find((row) => row.revision_id === revisions[2].id).unpublished_at, null);
     assert.equal(
-        (await ownerPool.query(`select status from meal.moderation_cases where id=$1`, [revisions[0].caseId])).rows[0]
+        (await ownerPool.query('select status from meal.moderation_cases where id=$1', [revisions[0].caseId])).rows[0]
             .status,
         'unpublished',
     );
@@ -252,7 +252,7 @@ export async function runRecipeLifecycleAcceptance({ database, ownerPool, author
         true,
     );
     state = await ownerPool.query(
-        `select revision_id from meal.recipe_publications where recipe_id=$1 and unpublished_at is null`,
+        'select revision_id from meal.recipe_publications where recipe_id=$1 and unpublished_at is null',
         [recipeId],
     );
     assert.deepEqual(
@@ -406,7 +406,7 @@ export async function runRecipeLifecycleAcceptance({ database, ownerPool, author
     await ownerPool.query('begin isolation level serializable');
     try {
         await ownerPool.query(
-            `insert into meal.recipes(id,title,status,author_id,scope_id) values($1,'Critical family lifecycle','approved',$2,$3)`,
+            "insert into meal.recipes(id,title,status,author_id,scope_id) values($1,'Critical family lifecycle','approved',$2,$3)",
             [criticalRecipe, author.userId, familyScope.rows[0].id],
         );
         await ownerPool.query(

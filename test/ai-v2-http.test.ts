@@ -6,6 +6,9 @@ import { test } from 'node:test';
 import { createApp } from '../src/app/create-app.js';
 import { readConfig } from '../src/app/config.js';
 import { AuthService } from '../src/modules/auth/public.js';
+import { AiController, type AiService } from '../src/modules/ai/public.js';
+import { AiV2Controller, type AiV2OrchestratorService } from '../src/modules/ai-meal-plan/public.js';
+import { AiTemporarilyDisabledException } from '../src/shared/http/ai-disabled.js';
 import { errorEnvelopeSchema } from '../src/shared/http/openapi-responses.js';
 
 type Operation = {
@@ -96,4 +99,76 @@ void test('public AI v2 is protected by the user session boundary', async () => 
     } finally {
         await app.close();
     }
+});
+
+void test('public AI controllers fail closed while AI is temporarily disabled', async () => {
+    const config = readConfig({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        SECURITY_KEY: randomBytes(32).toString('base64'),
+    });
+    const app = await createApp(config);
+    try {
+        app.get(AuthService).principal = () =>
+            Promise.resolve({
+                id: '00000000-0000-4000-8000-000000000001',
+                sessionId: '00000000-0000-4000-8000-000000000002',
+                context: 'user',
+                displayName: 'Test',
+                expiresAt: '2099-01-01T00:00:00.000Z',
+            });
+        const csrf = await app.inject({ method: 'GET', url: '/api/v1/auth/csrf' });
+        const cookie = `${csrf.cookies.map((item) => `${item.name}=${item.value}`).join('; ')}; meal_user=fixture`;
+        const headers = {
+            origin: config.FRONTEND_ORIGIN,
+            cookie,
+            'x-csrf-token': csrf.json<{ data: { token: string } }>().data.token,
+        };
+
+        const responses = await Promise.all([
+            app.inject({ method: 'GET', url: '/api/v1/ai/capabilities', headers }),
+            app.inject({ method: 'POST', url: '/api/v1/ai/v2/preview', headers, payload: {} }),
+        ]);
+        for (const response of responses) {
+            assert.equal(response.statusCode, 503, response.body);
+            assert.equal(response.json<{ error: { code: string } }>().error.code, 'AI_TEMPORARILY_DISABLED');
+            assert.equal(errorEnvelopeSchema.safeParse(response.json<unknown>()).success, true);
+        }
+    } finally {
+        await app.close();
+    }
+});
+
+void test('every disabled AI controller method stops before touching its service', () => {
+    const poison = <T extends object>() =>
+        new Proxy({} as T, {
+            get() {
+                throw new Error('disabled controller touched its service');
+            },
+        });
+    const request = {} as never;
+    const ai = new AiController(poison<AiService>());
+    const v2 = new AiV2Controller(poison<AiV2OrchestratorService>());
+    const calls = [
+        () => ai.capabilities(request),
+        () => ai.balance(request),
+        () => ai.history(request, {}),
+        () => ai.archiveHistory(request, '00000000-0000-4000-8000-000000000001', {}),
+        () => ai.familySharing(request),
+        () => ai.requestTransfer(request, {}),
+        () => ai.decideTransfer(request, '00000000-0000-4000-8000-000000000001', {}),
+        () => ai.task(request, '00000000-0000-4000-8000-000000000001'),
+        () => ai.operation(request, '00000000-0000-4000-8000-000000000001'),
+        () => ai.enqueue(request, {}),
+        () => ai.preview(request, {}),
+        () => ai.run(request, {}),
+        () => ai.continueTask(request, '00000000-0000-4000-8000-000000000001', {}),
+        () => ai.enqueueContinuation(request, '00000000-0000-4000-8000-000000000001', {}),
+        () => ai.purchase(),
+        () => v2.preview(request, {}),
+        () => v2.run(request, {}),
+        () => v2.operation(request, '00000000-0000-4000-8000-000000000001'),
+    ];
+
+    for (const call of calls) assert.throws(call, AiTemporarilyDisabledException);
 });

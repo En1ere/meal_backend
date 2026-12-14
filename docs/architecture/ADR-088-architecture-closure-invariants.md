@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-11-04
 - Scope: static architecture enforcement
-- Depends on: [ADR-003](ADR-003-bounded-context-ownership-map.md), [ADR-084](ADR-084-legal-runtime-public-boundary.md), [ADR-085](ADR-085-web-push-public-boundary.md), [ADR-086](ADR-086-account-mail-public-boundary.md), [ADR-087](ADR-087-media-processing-public-boundary.md)
+- Depends on: [ADR-001](ADR-001-backend-bounded-context-baseline.md), [ADR-084](ADR-084-legal-runtime-public-boundary.md), [ADR-085](ADR-085-web-push-public-boundary.md), [ADR-086](ADR-086-account-mail-public-boundary.md), [ADR-087](ADR-087-media-processing-public-boundary.md)
 
 ## Context
 
