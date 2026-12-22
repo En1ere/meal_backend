@@ -1,5 +1,7 @@
 # Backend version-list
 
+0.0.315 - 22.12.2026 | 16:24 - Устранена скрытая зависимость acceptance catalog generator от соседних meal_admin и meal_frontend: backend/database-кейсы по-прежнему проверяются по локальной документации, admin/frontend сохраняются как версионированные снимки committed catalog. Backend CI снова работает из самостоятельного checkout; публичный API, OpenAPI 0.0.73 и database schema v45 не изменялись.
+
 0.0.314 - 22.12.2026 | 15:59 - Добавлен единый канонический список внешних ресурсов для production-запуска с правилами ведения и ссылками из master-навигатора и production-спецификации. Код, OpenAPI 0.0.73 и database schema v45 не изменялись.
 0.0.313 - 22.12.2026 | 15:17 - Завершён полный backend checkpoint: schema v45, категории/теги и вторичные категории продуктов, email-уведомления, staff media, provider-safe webhooks, возвраты, структурированная наблюдаемость и least-privilege PostgreSQL provisioning. Исправлены grants и локальные PostgreSQL-скрипты; 604/604 тестов, архитектурные, типовые, lint/build и чистый live PostgreSQL acceptance проходят.
 0.0.312 - 22.12.2026 | 14:55 - Live PostgreSQL acceptance синхронизирован с manifest/OpenAPI v42 и актуальным OCR `requiresReview`; legal evidence работает локально, отключённый AI проверяется fail-closed, граница почтового воркера проверяет разрешённые и закрытые столбцы токена без ошибочного ожидания полного доступа к таблице, а Windows-скрипт локальной БД больше не зависает на `pg_ctl` и проверяет фактическое состояние кластера.

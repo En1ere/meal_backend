@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const target = resolve(root, 'resources/acceptance-test-catalog.json');
 const sources = [
     {
         group: 'database',
@@ -17,19 +18,8 @@ const sources = [
         file: resolve(root, 'docs/BACKEND_TESTING.md'),
         sourceFile: 'meal_backend/docs/BACKEND_TESTING.md',
     },
-    {
-        group: 'admin',
-        prefix: 'ADMIN',
-        file: resolve(root, '../meal_admin/ADMIN_TESTING.md'),
-        sourceFile: 'meal_admin/ADMIN_TESTING.md',
-    },
-    {
-        group: 'frontend',
-        prefix: 'FRONTEND',
-        file: resolve(root, '../meal_frontend/FRONTEND_TESTING.md'),
-        sourceFile: 'meal_frontend/FRONTEND_TESTING.md',
-    },
 ];
+const snapshotGroups = new Set(['admin', 'frontend']);
 
 // Stable domain identifiers are deliberately independent from document order and display codes.
 // Adding or renaming an H2 section requires an explicit registry update instead of silently re-keying saved results.
@@ -209,6 +199,12 @@ for (const source of sources) {
     });
 }
 
+// Admin and frontend are independent repositories. Their acceptance cases are versioned snapshots
+// in this repository and must not make backend generation or CI depend on a sibling checkout.
+const currentCatalog = JSON.parse(await readFile(target, 'utf8'));
+if (!Array.isArray(currentCatalog.cases)) throw new Error('Acceptance catalog cases are missing');
+cases.push(...currentCatalog.cases.filter((item) => snapshotGroups.has(item.group)));
+
 const expectedCounts = { database: 13, backend: 25, admin: 17, frontend: 28 };
 for (const [group, expected] of Object.entries(expectedCounts)) {
     const actual = cases.filter((item) => item.group === group).length;
@@ -229,7 +225,6 @@ const catalog = {
     cases,
 };
 
-const target = resolve(root, 'resources/acceptance-test-catalog.json');
 const serialized = `${JSON.stringify(catalog, null, 4)}\n`;
 if (process.argv.includes('--check')) {
     const current = await readFile(target, 'utf8');

@@ -33,7 +33,7 @@ npm run openapi
 - Worker topology и maintenance-команды описаны в `docs/operational-maintenance.md`.
 - Admin-only observability snapshot и host collector описаны в `docs/observability-runbook.md`; приложение не получает Docker socket.
 - Encrypted media checkpoint 6A описан в `docs/MEDIA_STORAGE.md`: локальный S3-compatible provider может работать отдельно от пользовательского API, а файлы не публикуются без scanner/manual-review gate.
-- Versioned admin acceptance checklist хранит текущий результат, CAS/idempotency и append-only history для 83 кейсов из четырёх manual test-документов; committed catalog находится в `resources/acceptance-test-catalog.json`.
+- Versioned admin acceptance checklist хранит текущий результат, CAS/idempotency и append-only history для 83 кейсов. Backend/database-кейсы пересобираются из локальных manual test-документов, а admin/frontend-кейсы хранятся как версионированные снимки в `resources/acceptance-test-catalog.json`; проверки backend не читают соседние репозитории.
 
 Полная ручная и API-приёмка находится в `docs/TESTs.md`. Развёрнутый тестовый production-стенд, адреса, сервисы и эксплуатационные команды описаны в `docs/DEPLOYMENT.md`. Юридический пакет — `docs/legal/`; он остаётся `draft_blocked` до заполнения реальных данных и утверждения.
 
