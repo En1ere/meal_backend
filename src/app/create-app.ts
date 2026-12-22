@@ -14,6 +14,10 @@ import { documentResponses } from '../shared/http/openapi-responses.js';
 import { TelemetryService } from '../modules/telemetry/public.js';
 
 export async function createApp(config: AppConfig) {
+    // A single 200k-character legal/content document and a practical bounded patch batch fit here.
+    // Do not multiply every per-patch Zod maximum: Fastify parses the body before Nest admin guards,
+    // so a theoretical 500 × 200k Unicode ceiling would expose hundreds of MiB per unauthenticated request.
+    const contentReleaseBodyLimit = 8 * 1024 * 1024;
     const adapter = new FastifyAdapter({
         bodyLimit: 65536,
         requestTimeout: 15000,
@@ -31,6 +35,7 @@ export async function createApp(config: AppConfig) {
     });
     const app = await NestFactory.create<NestFastifyApplication>(AppModule.configure(config), adapter, {
         logger: false,
+        rawBody: true,
     });
     await app.register(cookie);
     await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 3, fields: 0, parts: 3 } });
@@ -38,6 +43,8 @@ export async function createApp(config: AppConfig) {
     await app.register(rateLimit, { max: 200, timeWindow: '1 minute' });
     adapter.getInstance().addHook('onRoute', (route) => {
         if (route.method === 'POST' && route.url === '/api/v1/inventory/import/commit') route.bodyLimit = 8388608;
+        if (route.method === 'PUT' && route.url === '/api/v1/admin/content-releases/:id')
+            route.bodyLimit = contentReleaseBodyLimit;
         if (
             route.method === 'POST' &&
             (route.url === '/api/v1/telemetry/browser' || route.url === '/api/v1/admin/telemetry/browser')
@@ -47,7 +54,7 @@ export async function createApp(config: AppConfig) {
     app.enableCors({
         origin: [config.FRONTEND_ORIGIN, ...(config.ADMIN_FRONTEND_ORIGIN ? [config.ADMIN_FRONTEND_ORIGIN] : [])],
         credentials: true,
-        methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
+        methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allowedHeaders: [
             'Content-Type',
             'X-Csrf-Token',
@@ -79,7 +86,7 @@ export function openApiDocument(app: NestFastifyApplication) {
             new DocumentBuilder()
                 .setTitle('Meal Planner API')
                 .setDescription(
-                    'Backend-owned auth/account/privacy/legal-consent/export/profile/admin/inventory/products/recipes/preserves/shopping/receipts/meal-plan/support/AI and simulated paid Plus/Pro lifecycle including promotion, renewal, downgrade and family combination; private diary, finance, nutrition analytics, Pro export and fail-closed target-bound image intake and Web Push contracts; database schema v40; storage/CDR activation, malware scanning, publication and approved legal evidence pending',
+                    'Backend-owned auth/account/privacy/legal-consent/export/profile/admin/inventory/products/recipes/preserves/shopping/receipts/meal-plan/support/AI and simulated paid Plus/Pro lifecycle including promotion, renewal, downgrade and family combination; private diary, finance, nutrition analytics, Pro export and fail-closed target-bound image intake, Web Push and notification email contracts; database schema v45; storage/CDR activation, malware scanning, publication and approved legal evidence pending',
                 )
                 .setVersion('0.0.73')
                 .addCookieAuth('meal_user', { type: 'apiKey' }, 'meal_user')

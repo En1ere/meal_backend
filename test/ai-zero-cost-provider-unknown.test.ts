@@ -31,11 +31,14 @@ void test('schema v42 manifest hash binds the additive constraint migration', as
         foreignKeys: number;
         migrations: Array<{ version: number; file: string; sha256: string }>;
     };
-    assert.equal(manifest.totalTables, 229);
-    assert.equal(manifest.foreignKeys, 523);
-    assert.deepEqual(manifest.migrations.at(-1), {
-        version: 42,
-        file: '042_ai_zero_cost_provider_unknown.sql',
-        sha256: createHash('sha256').update(migration).digest('hex'),
-    });
+    assert.equal(manifest.totalTables, 236);
+    assert.equal(manifest.foreignKeys, 533);
+    assert.deepEqual(
+        manifest.migrations.find((entry) => entry.version === 42),
+        {
+            version: 42,
+            file: '042_ai_zero_cost_provider_unknown.sql',
+            sha256: createHash('sha256').update(migration).digest('hex'),
+        },
+    );
 });

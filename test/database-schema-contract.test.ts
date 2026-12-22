@@ -23,12 +23,12 @@ void test('runtime schema contract is derived from the checked migration manifes
         foreignKeys: manifest.foreignKeys,
     });
     assert.deepEqual(DATABASE_SCHEMA_CONTRACT, {
-        version: 42,
-        migrationCount: 42,
-        versions: Array.from({ length: 42 }, (_, index) => index + 1),
+        version: 45,
+        migrationCount: 45,
+        versions: Array.from({ length: 45 }, (_, index) => index + 1),
         postgresMajor: 18,
-        totalTables: 229,
-        foreignKeys: 523,
+        totalTables: 236,
+        foreignKeys: 533,
     });
 });
 
@@ -54,15 +54,15 @@ void test('readiness and deployment gates use manifest-bound schema facts', asyn
     assert.match(grants, /every migration listed in database\/manifest\.json/);
 });
 
-void test('operator documentation identifies the current v42 recovery contract', async () => {
+void test('operator documentation identifies the current v45 recovery contract', async () => {
     const [recovery, databaseTesting, deployment] = await Promise.all([
         text('docs/backup-recovery.md'),
         text('docs/DATABASE_TESTING.md'),
         text('docs/DEPLOYMENT.md'),
     ]);
-    assert.match(recovery, /Recovery set v17 для schema v42/);
-    assert.match(recovery, /42 migration rows/);
-    assert.match(recovery, /229 таблиц, 523 FK/);
-    assert.match(databaseTesting, /schema v42, 42 миграции, 229 таблиц/);
+    assert.match(recovery, /Recovery set v20 для schema v45/);
+    assert.match(recovery, /45 migration rows/);
+    assert.match(recovery, /236 таблиц, 533 FK/);
+    assert.match(databaseTesting, /schema v45, 45 миграций, 236 таблиц/);
     assert.match(deployment, /gate читает значения из candidate manifest/);
 });

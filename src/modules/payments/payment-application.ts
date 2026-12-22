@@ -78,6 +78,10 @@ export class PaymentApplicationService {
         @Inject(REFUND_PROVIDER) private readonly refunds: RefundProvider,
     ) {}
 
+    refundStatus(): Readonly<{ configured: boolean; provider: string | null }> {
+        return this.refunds.status();
+    }
+
     async checkout(command: CheckoutCommand): Promise<PaymentSnapshot> {
         const providerStatus = this.payments.status();
         if (!providerStatus.configured || !providerStatus.provider) throw unavailable();

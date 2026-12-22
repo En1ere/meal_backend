@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     adminSearchSchema,
+    adminMetricsSummaryInputSchema,
+    adminMetricsSummarySchema,
     adminSectionSchema,
     adminSources,
     cursorBinding,
     decodeAdminCursor,
+    decodeAdminTimelineCursor,
     projectAdminRecord,
 } from '../src/modules/admin/public.js';
 import type { Principal } from '../src/modules/auth/auth.service.js';
@@ -24,6 +27,23 @@ await test('admin read inputs are bounded and reject arbitrary table names', () 
     assert.equal(adminSectionSchema.safeParse('password_credentials').success, false);
     assert.equal(adminSearchSchema.safeParse({ limit: 51 }).success, false);
     assert.equal(adminSearchSchema.safeParse({ table: 'users' }).success, false);
+    assert.equal(
+        adminSearchSchema.safeParse({
+            from: '2026-01-01T00:00:00.000Z',
+            to: '2026-02-02T00:00:00.000Z',
+        }).success,
+        false,
+    );
+    assert.equal(adminSearchSchema.safeParse({ from: '2026-01-01T00:00:00.000Z' }).success, false);
+    assert.equal(
+        adminSearchSchema.safeParse({
+            from: '2026-01-01T00:00:00.000Z',
+            to: '2026-01-31T23:59:59.000Z',
+            action: 'admin.support.read',
+            requestId: actor.id,
+        }).success,
+        true,
+    );
 });
 await test('admin cursor binds filters, actor, session and section', () => {
     const binding = cursorBinding('users', { query: 'user1' }, actor);
@@ -35,8 +55,16 @@ await test('admin cursor binds filters, actor, session and section', () => {
         decodeAdminCursor(cursor, cursorBinding('users', { query: 'user1' }, { ...actor, sessionId: actor.id })),
     );
     assert.throws(() => decodeAdminCursor('broken', binding));
+    const timeline = Buffer.from(JSON.stringify({ id: actor.id, at: '2026-01-02T03:04:05.000Z', binding })).toString(
+        'base64url',
+    );
+    assert.deepEqual(decodeAdminTimelineCursor(timeline, binding), {
+        id: actor.id,
+        at: new Date('2026-01-02T03:04:05.000Z'),
+    });
+    assert.throws(() => decodeAdminTimelineCursor(cursor, binding));
 });
-await test('safe projection never leaks account secrets or invents update time', () => {
+await test('safe projection never leaks account secrets or invents actions', () => {
     const item = projectAdminRecord('users', {
         id: actor.id,
         login: 'admin',
@@ -48,11 +76,49 @@ await test('safe projection never leaks account secrets or invents update time',
         password_hash: 'SECRET',
         email_normalized: 'private@example.test',
     });
-    assert.equal(item.updatedAt, null);
+    assert.equal(item.updatedAt, '2026-01-01T00:00:00.000Z');
     assert.equal(JSON.stringify(item).includes('SECRET'), false);
     assert.equal(JSON.stringify(item).includes('private@example.test'), false);
     assert.equal(item.fields.find((field) => field.key === 'email_verified_at')?.value, null);
-    assert.equal(item.actions[0]?.enabled, false);
+    assert.deepEqual(item.actions, []);
+});
+await test('metrics summary inputs and exact decimal output are bounded', () => {
+    const input = adminMetricsSummaryInputSchema.parse({
+        from: '2026-01-01T00:00:00.000Z',
+        to: '2026-01-02T00:00:00.000Z',
+        metric: 'api.latency',
+        environment: 'production',
+    });
+    assert.equal(input.limit, 20);
+    assert.equal(
+        adminMetricsSummaryInputSchema.safeParse({
+            from: '2026-01-01T00:00:00.000Z',
+            to: '2026-01-02T00:00:00.000Z',
+            limit: 51,
+        }).success,
+        false,
+    );
+    assert.equal(
+        adminMetricsSummarySchema.safeParse({
+            generatedAt: '2026-01-02T00:00:00.000Z',
+            from: input.from,
+            to: input.to,
+            groups: [
+                {
+                    metric: 'api.latency',
+                    unit: 'milliseconds',
+                    environment: 'production',
+                    samples: 3,
+                    minimum: '1.00000000',
+                    maximum: '3.00000000',
+                    average: '2.00000000',
+                    p50: '2',
+                    p95: '2.9',
+                },
+            ],
+        }).success,
+        true,
+    );
 });
 await test('future sanctions are scheduled, revoked overrides dates', () => {
     const row = {
@@ -79,6 +145,7 @@ await test('admin projection identifiers exist in prepared SQL, without querying
             'id',
             'version',
             source.title,
+            ...(source.time ? [source.time] : []),
             ...(source.status ? [source.status] : []),
             ...source.fields.map(([key]) => key),
             ...(source.related ?? []).map(([key]) => key),

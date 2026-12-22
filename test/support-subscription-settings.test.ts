@@ -171,6 +171,61 @@ void test('content release rollback rechecks current capability before idempoten
     await db.destroy();
 });
 
+void test('content release list uses one summary query without loading every release detail', async () => {
+    const queries: CompiledQuery[] = [];
+    class ReleaseDriver extends DummyDriver {
+        override async acquireConnection(): Promise<DatabaseConnection> {
+            await Promise.resolve();
+            return {
+                async executeQuery<R>(query: CompiledQuery): Promise<QueryResult<R>> {
+                    await Promise.resolve();
+                    queries.push(query);
+                    return {
+                        rows: [
+                            {
+                                id: '50000000-0000-4000-8000-000000000001',
+                                name: 'Проверяемый релиз',
+                                status: 'draft',
+                                version: 3,
+                                patchCount: 7,
+                                createdAt: new Date('2026-12-01T10:00:00.000Z'),
+                                updatedAt: new Date('2026-12-02T10:00:00.000Z'),
+                                publishedAt: null,
+                                sourceReleaseId: null,
+                                rolledBackFromEventId: null,
+                            },
+                        ] as R[],
+                    };
+                },
+                async *streamQuery<R>(): AsyncIterableIterator<QueryResult<R>> {
+                    await Promise.resolve();
+                    throw new Error('Not used');
+                },
+            };
+        }
+    }
+    const db = new Kysely<DatabaseSchema>({
+        dialect: {
+            createAdapter: () => new PostgresAdapter(),
+            createDriver: () => new ReleaseDriver(),
+            createIntrospector: (database) => new PostgresIntrospector(database),
+            createQueryCompiler: () => new PostgresQueryCompiler(),
+        },
+    });
+    const service = new ContentReleasesService(
+        { db, ready: () => Promise.resolve(true) } as unknown as DatabaseService,
+        {} as never,
+        {} as never,
+    );
+    const result = await service.list();
+    assert.equal(queries.length, 1);
+    assert.match(queries[0]!.sql, /count\(p\.id\)::int as "patchCount"/);
+    assert.match(queries[0]!.sql, /left join meal\.content_release_patches/);
+    assert.equal(result.items[0]?.patchCount, 7);
+    assert.equal(result.items[0]?.updatedAt, '2026-12-02T10:00:00.000Z');
+    await db.destroy();
+});
+
 void test('generic rollback applies only items that were ready in the accepted preview and remain ready', () => {
     const previewed = new Set(['ready']);
     assert.equal(

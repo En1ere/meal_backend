@@ -43,6 +43,8 @@ export {
     type MediaStorageCapacitySnapshot,
 } from './media-storage-guard.js';
 export { MediaStorageController } from './media-storage.http.js';
+export { AdminMediaStorageController } from './admin-media-storage.http.js';
+export { mediaCapabilitySchema, staffMediaReservationRequestSchema } from './media-storage.contracts.js';
 export { mediaPurposePolicies, mediaPurposePolicy, type MediaPurposePolicy } from './media-storage.policy.js';
 export {
     reconcileMediaUpload,

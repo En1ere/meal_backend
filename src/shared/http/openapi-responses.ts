@@ -3,6 +3,7 @@ import {
     recipeResultSchema,
     recipePersonalSchema,
     recipeBookmarkResultSchema,
+    recipeTagReferencesSchema,
 } from '../../modules/recipes/public.js';
 import {
     preserveListSchema,
@@ -105,10 +106,16 @@ import { billingResultSchema, billingViewSchema } from '../../modules/admin-bill
 import { reviewResultSchema } from '../../modules/admin-review/public.js';
 import { notificationCenterSchema } from '../../modules/admin-notifications/public.js';
 import { supportWorkspaceSchema, supportManagedResultSchema } from '../../modules/admin-support/public.js';
-import { adminPageSchema, adminDetailSchema, adminRelatedPageSchema } from '../../modules/admin/public.js';
+import {
+    adminDetailSchema,
+    adminMetricsSummarySchema,
+    adminPageSchema,
+    adminRelatedPageSchema,
+} from '../../modules/admin/public.js';
 import { adminObservabilitySchema } from '../../modules/admin-observability/public.js';
 import { adminAiControlPlaneSchema } from '../../modules/admin-ai/public.js';
 import {
+    accountMailReconciliationResultSchema,
     runtimeSettingsSchema,
     webPushPolicyPreviewSchema,
     webPushPolicyResultSchema,
@@ -223,6 +230,7 @@ import {
 import { telemetryAcceptedSchema } from '../../modules/telemetry/public.js';
 import {
     mediaDownloadTargetResultSchema,
+    mediaCapabilitySchema,
     mediaIntakeResultSchema,
     mediaReservationResultSchema,
 } from '../../modules/media-storage/public.js';
@@ -295,8 +303,14 @@ export const createdResponseOperationIds = new Set([
     'FamilyNotesController_create',
     'FamilyChatController_send',
     'MediaStorageController_reserve',
+    'AdminMediaStorageController_reserve',
 ]);
-export const acceptedResponseOperationIds = new Set(['AiController_enqueue', 'AiController_enqueueContinuation']);
+export const acceptedResponseOperationIds = new Set([
+    'AiController_enqueue',
+    'AiController_enqueueContinuation',
+    'EmailWebhookController_receive',
+    'PaymentWebhookController_receive',
+]);
 
 export function documentResponses(document: OpenAPIObject): OpenAPIObject {
     const routes: Record<string, keyof typeof responseDataSchemas> = {
@@ -547,6 +561,7 @@ export function documentResponses(document: OpenAPIObject): OpenAPIObject {
         'GET /api/v1/admin/settings/recipe-policy': recipePolicySchema,
         'PUT /api/v1/admin/settings/recipe-policy': recipePolicySchema,
         'GET /api/v1/recipes': recipesListSchema,
+        'GET /api/v1/recipes/tags': recipeTagReferencesSchema,
         'GET /api/v1/recipes/{id}': recipeResultSchema,
         'GET /api/v1/recipes/{id}/personal': recipePersonalSchema,
         'POST /api/v1/recipes/{id}/bookmark': recipeBookmarkResultSchema,
@@ -614,8 +629,12 @@ export function documentResponses(document: OpenAPIObject): OpenAPIObject {
         'POST /api/v1/notification-push/subscriptions': webPushSubscriptionSchema,
         'DELETE /api/v1/notification-push/subscriptions/{id}': webPushRevokedSchema,
         'GET /api/v1/admin/runtime-settings': runtimeSettingsSchema,
+        'POST /api/v1/admin/metrics/summary': adminMetricsSummarySchema,
         'POST /api/v1/admin/runtime-settings/web-push-policy/preview': webPushPolicyPreviewSchema,
         'POST /api/v1/admin/runtime-settings/web-push-policy/execute': webPushPolicyResultSchema,
+        'POST /api/v1/admin/runtime-settings/account-mail/reconcile': accountMailReconciliationResultSchema,
+        'POST /api/v1/delivery/email/webhook': z.strictObject({ accepted: z.literal(true) }),
+        'POST /api/v1/delivery/payment/webhook': z.strictObject({ accepted: z.literal(true) }),
         'GET /api/v1/support/meta': supportMetaSchema,
         'GET /api/v1/support': supportListSchema,
         'POST /api/v1/support': supportDetailSchema,
@@ -647,6 +666,11 @@ export function documentResponses(document: OpenAPIObject): OpenAPIObject {
         'GET /api/v1/media/assets/{id}': mediaReservationResultSchema,
         'PUT /api/v1/media/assets/{id}/content': mediaReservationResultSchema,
         'POST /api/v1/media/assets/{id}/download-target': mediaDownloadTargetResultSchema,
+        'GET /api/v1/admin/media/capability': mediaCapabilitySchema,
+        'POST /api/v1/admin/media/reservations': mediaReservationResultSchema,
+        'GET /api/v1/admin/media/assets/{id}': mediaReservationResultSchema,
+        'PUT /api/v1/admin/media/assets/{id}/content': mediaReservationResultSchema,
+        'POST /api/v1/admin/media/assets/{id}/download-target': mediaDownloadTargetResultSchema,
     };
     type Schema = NonNullable<NonNullable<OpenAPIObject['components']>['schemas']>[string];
     const toSchema = (value: z.ZodType) => z.toJSONSchema(value, { reused: 'inline', target: 'openapi-3.0' }) as Schema;
@@ -657,7 +681,9 @@ export function documentResponses(document: OpenAPIObject): OpenAPIObject {
             if (!operation) continue;
             const key = routes[path];
             const domainResponse = domain[`${method.toUpperCase()} ${path}`];
-            const mediaDownload = method === 'get' && path === '/api/v1/media/assets/{id}/content';
+            const mediaDownload =
+                method === 'get' &&
+                (path === '/api/v1/media/assets/{id}/content' || path === '/api/v1/admin/media/assets/{id}/content');
             if (!key && !accountSchemas[path] && !domainResponse && !mediaDownload)
                 throw new Error(`Undocumented response: ${path}`);
             const successStatus = createdResponseOperationIds.has(operation.operationId ?? '')
@@ -720,7 +746,9 @@ export function documentResponses(document: OpenAPIObject): OpenAPIObject {
                     description: 'Error envelope',
                     content: { 'application/json': { schema: toSchema(errorEnvelopeSchema) } },
                 };
-            if (method !== 'get')
+            const providerWebhook =
+                path === '/api/v1/delivery/email/webhook' || path === '/api/v1/delivery/payment/webhook';
+            if (method !== 'get' && !providerWebhook)
                 operation.parameters = [
                     ...(operation.parameters ?? []),
                     { in: 'header', name: 'X-CSRF-Token', required: true, schema: { type: 'string' } },

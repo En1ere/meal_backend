@@ -14,7 +14,8 @@ void test('local database bootstrap is explicit, persistent and development-only
     assert.match(script, /database\\reference-data\.sql/);
     assert.match(script, /database\\application-grants\.sql/);
     assert.match(script, /LEGAL_EVIDENCE_MODE=demonstration/);
-    assert.match(script, /meal_app\|42\|7\|3/);
+    assert.match(script, /meal_app\|45\|7\|3/);
+    assert.match(script, /CREATE ROLE meal_notification_mail_worker NOLOGIN/);
     assert.match(script, /The local database or its settings already exist/);
     assert.doesNotMatch(script, /ValidateSet\([^)]*(?:Delete|Reset)/);
     assert.doesNotMatch(script, /Remove-Item[^\r\n]*-Recurse/);

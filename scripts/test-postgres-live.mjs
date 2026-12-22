@@ -129,7 +129,7 @@ try {
         history.rows.map((row) => ({ version: Number(row.version), sha256: row.checksum })),
         manifest.migrations.map(({ version, sha256 }) => ({ version, sha256 })),
     );
-    assert.equal(Number(history.rows.at(-1)?.version), 29);
+    assert.equal(Number(history.rows.at(-1)?.version), manifest.migrations.at(-1)?.version);
     await runRecipeLifecycleMigrationAcceptance(ownerConnectionString);
 
     const lifecycleFixture = {
@@ -422,6 +422,7 @@ try {
         PORT: '3001',
         FRONTEND_ORIGIN: 'http://localhost:3000',
         ADMIN_FRONTEND_ORIGIN: 'http://localhost:3002',
+        LEGAL_EVIDENCE_MODE: 'demonstration',
         DATABASE_URL: connectionString,
         DATABASE_POOL_SIZE: '2',
         LOG_LEVEL: 'silent',
@@ -430,6 +431,7 @@ try {
         REGISTRATION_RISK_ENABLED: 'false',
     });
     app = await createApp(config);
+    const aiAcceptanceEnabled = Boolean(config.AI_API_BASE_URL);
     assert.equal((await app.inject({ method: 'GET', url: '/health/live' })).statusCode, 200);
     assert.equal((await app.inject({ method: 'GET', url: '/health/ready' })).statusCode, 200);
 
@@ -3195,6 +3197,9 @@ try {
     }
 
     const document = openApiDocument(app);
+    const expectedAuthenticatedReads = Object.values(document.paths).filter((pathItem) =>
+        Boolean(pathItem?.get),
+    ).length;
     const statuses = new Map();
     let authenticatedReads = 0;
     const getPath = (path) =>
@@ -3307,7 +3312,7 @@ try {
         statuses.set(response.statusCode, (statuses.get(response.statusCode) ?? 0) + 1);
         authenticatedReads += 1;
     }
-    assert.equal(authenticatedReads, 132);
+    assert.equal(authenticatedReads, expectedAuthenticatedReads);
     assert.ok((statuses.get(200) ?? 0) >= 10, 'authenticated read sweep reached too few successful projections');
 
     const adminCsrfResponse = await app.inject({ method: 'GET', url: '/api/v1/admin/auth/csrf' });
@@ -3775,10 +3780,21 @@ try {
         },
     };
     console.log(`ACCEPTANCE_EVIDENCE ${JSON.stringify({ ...inventoryEvidence, admin: adminP0Evidence })}`);
+    const mutationMethods = ['post', 'put', 'patch', 'delete'];
+    const expectedAuthenticatedMutations = Object.entries(document.paths).reduce(
+        (count, [path, pathItem]) =>
+            count +
+            mutationMethods.filter(
+                (method) =>
+                    Boolean(pathItem?.[method]) &&
+                    !(method === 'post' && ['/api/v1/auth/logout', '/api/v1/admin/auth/logout'].includes(path)),
+            ).length,
+        0,
+    );
     const mutationStatuses = new Map();
     let authenticatedMutations = 0;
     for (const [path, pathItem] of Object.entries(document.paths)) {
-        for (const method of ['post', 'put', 'patch', 'delete']) {
+        for (const method of mutationMethods) {
             const operation = pathItem?.[method];
             if (
                 !operation ||
@@ -3819,7 +3835,7 @@ try {
             authenticatedMutations += 1;
         }
     }
-    assert.equal(authenticatedMutations, 213);
+    assert.equal(authenticatedMutations, expectedAuthenticatedMutations);
 
     const adminLogout = await app.inject({
         method: 'POST',
@@ -3963,77 +3979,88 @@ try {
         url: `/api/v1/admin/free-ai/users/${secondModeratorId}`,
         headers: criticalAdminHeaders,
     });
-    assert.equal(freeAiBefore.statusCode, 200, freeAiBefore.body);
-    assert.equal(freeAiBefore.json().data.user.id, secondModeratorId);
-    assert.equal(freeAiBefore.json().data.total, 0);
-    assert.equal(freeAiBefore.json().data.available, 0);
-    assert.deepEqual(freeAiBefore.json().data.buckets, []);
-    const freeAiGrantPayload = {
-        expectedUserVersion: freeAiBefore.json().data.user.version,
-        actions: 125,
-        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-        reason: 'Acceptance quota grant',
-        idempotencyKey: randomUUID(),
-        confirmed: true,
-    };
-    const freeAiNoCsrf = await app.inject({
-        method: 'POST',
-        url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
-        headers: {
-            origin: config.ADMIN_FRONTEND_ORIGIN,
-            cookie: `${adminCsrfCookie}; meal_admin=${issuedAdminCookie}`,
-            'x-admin-unlock': adminUnlockResponse.json().data.unlockToken,
-        },
-        payload: freeAiGrantPayload,
-    });
-    assert.equal(freeAiNoCsrf.statusCode, 403, freeAiNoCsrf.body);
-    assert.equal(errorEnvelopeSchema.safeParse(freeAiNoCsrf.json()).success, true);
-    const freeAiGrant = await app.inject({
-        method: 'POST',
-        url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
-        headers: criticalAdminHeaders,
-        payload: freeAiGrantPayload,
-    });
-    assert.equal(freeAiGrant.statusCode, 200, freeAiGrant.body);
-    assert.equal(freeAiGrant.json().data.granted, 125);
-    assert.equal(freeAiGrant.json().data.balance, 125);
-    assert.equal(freeAiGrant.json().data.expiresAt, freeAiGrantPayload.expiresAt);
-    const freeAiReplay = await app.inject({
-        method: 'POST',
-        url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
-        headers: criticalAdminHeaders,
-        payload: freeAiGrantPayload,
-    });
-    assert.equal(freeAiReplay.statusCode, 200, freeAiReplay.body);
-    assert.deepEqual(freeAiReplay.json().data, freeAiGrant.json().data);
-    const freeAiChangedReplay = await app.inject({
-        method: 'POST',
-        url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
-        headers: criticalAdminHeaders,
-        payload: { ...freeAiGrantPayload, actions: 126 },
-    });
-    assert.equal(freeAiChangedReplay.statusCode, 409, freeAiChangedReplay.body);
-    assert.equal(errorEnvelopeSchema.safeParse(freeAiChangedReplay.json()).success, true);
-    const freeAiStale = await app.inject({
-        method: 'POST',
-        url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
-        headers: criticalAdminHeaders,
-        payload: { ...freeAiGrantPayload, expectedUserVersion: '999', idempotencyKey: randomUUID() },
-    });
-    assert.equal(freeAiStale.statusCode, 409, freeAiStale.body);
-    const freeAiAfter = await app.inject({
-        method: 'GET',
-        url: `/api/v1/admin/free-ai/users/${secondModeratorId}`,
-        headers: criticalAdminHeaders,
-    });
-    assert.equal(freeAiAfter.statusCode, 200, freeAiAfter.body);
-    assert.equal(freeAiAfter.json().data.total, 125);
-    assert.equal(freeAiAfter.json().data.reserved, 0);
-    assert.equal(freeAiAfter.json().data.available, 125);
-    assert.equal(freeAiAfter.json().data.buckets.length, 1);
-    assert.equal(freeAiAfter.json().data.buckets[0].id, freeAiGrant.json().data.bucketId);
-    const freeAiEffects = await pool.query(
-        `select
+    if (!aiAcceptanceEnabled) {
+        assert.equal(freeAiBefore.statusCode, 503, freeAiBefore.body);
+        assert.equal(freeAiBefore.json().error.code, 'AI_TEMPORARILY_DISABLED');
+        console.log(
+            `ADMIN_DOMAIN_ACCEPTANCE_EVIDENCE ${JSON.stringify({
+                schema: 'admin-free-ai-live-v1',
+                operationIds: ['AdminFreeAiController_view'],
+                assertions: { disabledFailClosed: true, noProviderConfigured: true },
+            })}`,
+        );
+    } else {
+        assert.equal(freeAiBefore.statusCode, 200, freeAiBefore.body);
+        assert.equal(freeAiBefore.json().data.user.id, secondModeratorId);
+        assert.equal(freeAiBefore.json().data.total, 0);
+        assert.equal(freeAiBefore.json().data.available, 0);
+        assert.deepEqual(freeAiBefore.json().data.buckets, []);
+        const freeAiGrantPayload = {
+            expectedUserVersion: freeAiBefore.json().data.user.version,
+            actions: 125,
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+            reason: 'Acceptance quota grant',
+            idempotencyKey: randomUUID(),
+            confirmed: true,
+        };
+        const freeAiNoCsrf = await app.inject({
+            method: 'POST',
+            url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
+            headers: {
+                origin: config.ADMIN_FRONTEND_ORIGIN,
+                cookie: `${adminCsrfCookie}; meal_admin=${issuedAdminCookie}`,
+                'x-admin-unlock': adminUnlockResponse.json().data.unlockToken,
+            },
+            payload: freeAiGrantPayload,
+        });
+        assert.equal(freeAiNoCsrf.statusCode, 403, freeAiNoCsrf.body);
+        assert.equal(errorEnvelopeSchema.safeParse(freeAiNoCsrf.json()).success, true);
+        const freeAiGrant = await app.inject({
+            method: 'POST',
+            url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
+            headers: criticalAdminHeaders,
+            payload: freeAiGrantPayload,
+        });
+        assert.equal(freeAiGrant.statusCode, 200, freeAiGrant.body);
+        assert.equal(freeAiGrant.json().data.granted, 125);
+        assert.equal(freeAiGrant.json().data.balance, 125);
+        assert.equal(freeAiGrant.json().data.expiresAt, freeAiGrantPayload.expiresAt);
+        const freeAiReplay = await app.inject({
+            method: 'POST',
+            url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
+            headers: criticalAdminHeaders,
+            payload: freeAiGrantPayload,
+        });
+        assert.equal(freeAiReplay.statusCode, 200, freeAiReplay.body);
+        assert.deepEqual(freeAiReplay.json().data, freeAiGrant.json().data);
+        const freeAiChangedReplay = await app.inject({
+            method: 'POST',
+            url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
+            headers: criticalAdminHeaders,
+            payload: { ...freeAiGrantPayload, actions: 126 },
+        });
+        assert.equal(freeAiChangedReplay.statusCode, 409, freeAiChangedReplay.body);
+        assert.equal(errorEnvelopeSchema.safeParse(freeAiChangedReplay.json()).success, true);
+        const freeAiStale = await app.inject({
+            method: 'POST',
+            url: `/api/v1/admin/free-ai/users/${secondModeratorId}/grants`,
+            headers: criticalAdminHeaders,
+            payload: { ...freeAiGrantPayload, expectedUserVersion: '999', idempotencyKey: randomUUID() },
+        });
+        assert.equal(freeAiStale.statusCode, 409, freeAiStale.body);
+        const freeAiAfter = await app.inject({
+            method: 'GET',
+            url: `/api/v1/admin/free-ai/users/${secondModeratorId}`,
+            headers: criticalAdminHeaders,
+        });
+        assert.equal(freeAiAfter.statusCode, 200, freeAiAfter.body);
+        assert.equal(freeAiAfter.json().data.total, 125);
+        assert.equal(freeAiAfter.json().data.reserved, 0);
+        assert.equal(freeAiAfter.json().data.available, 125);
+        assert.equal(freeAiAfter.json().data.buckets.length, 1);
+        assert.equal(freeAiAfter.json().data.buckets[0].id, freeAiGrant.json().data.bucketId);
+        const freeAiEffects = await pool.query(
+            `select
            (select count(*)::int from meal.ai_buckets where id=$1 and user_id=$2
              and kind='trial' and granted=125 and balance_projection=125 and reserved_projection=0) as buckets,
            (select count(*)::int from meal.ai_ledger where bucket_id=$1 and kind='grant'
@@ -4042,32 +4069,33 @@ try {
              and actor_namespace=$3 and target_binding=$2::text and key=$4) as idempotency,
            (select count(*)::int from meal.audit_events where action='admin.free-ai.granted'
              and actor_id=$5 and target_id=$2 and reason=$6) as audits`,
-        [
-            freeAiGrant.json().data.bucketId,
-            secondModeratorId,
-            `admin:${userId}`,
-            freeAiGrantPayload.idempotencyKey,
-            userId,
-            freeAiGrantPayload.reason,
-        ],
-    );
-    assert.deepEqual(freeAiEffects.rows[0], { buckets: 1, ledger: 1, idempotency: 1, audits: 1 });
-    console.log(
-        `ADMIN_DOMAIN_ACCEPTANCE_EVIDENCE ${JSON.stringify({
-            schema: 'admin-free-ai-live-v1',
-            operationIds: ['AdminFreeAiController_view', 'AdminFreeAiController_grant'],
-            assertions: {
-                readback: true,
-                databaseEffects: true,
-                audit: true,
-                idempotentReplay: true,
-                changedReplayRollback: true,
-                staleVersionRollback: true,
-                csrfFailClosed: true,
-                criticalConfirmation: true,
-            },
-        })}`,
-    );
+            [
+                freeAiGrant.json().data.bucketId,
+                secondModeratorId,
+                `admin:${userId}`,
+                freeAiGrantPayload.idempotencyKey,
+                userId,
+                freeAiGrantPayload.reason,
+            ],
+        );
+        assert.deepEqual(freeAiEffects.rows[0], { buckets: 1, ledger: 1, idempotency: 1, audits: 1 });
+        console.log(
+            `ADMIN_DOMAIN_ACCEPTANCE_EVIDENCE ${JSON.stringify({
+                schema: 'admin-free-ai-live-v1',
+                operationIds: ['AdminFreeAiController_view', 'AdminFreeAiController_grant'],
+                assertions: {
+                    readback: true,
+                    databaseEffects: true,
+                    audit: true,
+                    idempotentReplay: true,
+                    changedReplayRollback: true,
+                    staleVersionRollback: true,
+                    csrfFailClosed: true,
+                    criticalConfirmation: true,
+                },
+            })}`,
+        );
+    }
 
     const adminBillingRequest = (method, section, id, payload, requestHeaders = criticalAdminHeaders) =>
         app.inject({
@@ -4349,22 +4377,27 @@ try {
         url: `/api/v1/admin/free-ai/users/${proGiftUserId}`,
         headers: criticalAdminHeaders,
     });
-    assert.equal(proFreeAiBefore.statusCode, 200, proFreeAiBefore.body);
-    const proFreeAiGrant = await app.inject({
-        method: 'POST',
-        url: `/api/v1/admin/free-ai/users/${proGiftUserId}/grants`,
-        headers: criticalAdminHeaders,
-        payload: {
-            expectedUserVersion: proFreeAiBefore.json().data.user.version,
-            actions: 25,
-            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-            reason: 'Acceptance compensation for active Pro',
-            idempotencyKey: randomUUID(),
-            confirmed: true,
-        },
-    });
-    assert.equal(proFreeAiGrant.statusCode, 200, proFreeAiGrant.body);
-    assert.equal(proFreeAiGrant.json().data.balance, 25);
+    if (!aiAcceptanceEnabled) {
+        assert.equal(proFreeAiBefore.statusCode, 503, proFreeAiBefore.body);
+        assert.equal(proFreeAiBefore.json().error.code, 'AI_TEMPORARILY_DISABLED');
+    } else {
+        assert.equal(proFreeAiBefore.statusCode, 200, proFreeAiBefore.body);
+        const proFreeAiGrant = await app.inject({
+            method: 'POST',
+            url: `/api/v1/admin/free-ai/users/${proGiftUserId}/grants`,
+            headers: criticalAdminHeaders,
+            payload: {
+                expectedUserVersion: proFreeAiBefore.json().data.user.version,
+                actions: 25,
+                expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                reason: 'Acceptance compensation for active Pro',
+                idempotencyKey: randomUUID(),
+                confirmed: true,
+            },
+        });
+        assert.equal(proFreeAiGrant.statusCode, 200, proFreeAiGrant.body);
+        assert.equal(proFreeAiGrant.json().data.balance, 25);
+    }
 
     const proSubscriptionView = await adminBillingRequest('GET', 'subscriptions', proGiftSubscriptionId);
     assert.equal(proSubscriptionView.statusCode, 200, proSubscriptionView.body);
@@ -4394,7 +4427,7 @@ try {
     const proUnfrozenView = await adminBillingRequest('GET', 'subscriptions', proGiftSubscriptionId);
     assert.equal(proUnfrozenView.statusCode, 200, proUnfrozenView.body);
     assert.equal(proUnfrozenView.json().data.status, 'active');
-    assert.equal(proUnfrozenView.json().data.quota, 25);
+    assert.equal(proUnfrozenView.json().data.quota, aiAcceptanceEnabled ? 25 : 0);
 
     const adminBillingEffects = await pool.query(
         `select
@@ -4421,7 +4454,7 @@ try {
         target_audits: 10,
         concurrent_subscriptions: 1,
         pro_gift_subscriptions: 1,
-        pro_compensation_buckets: 1,
+        pro_compensation_buckets: aiAcceptanceEnabled ? 1 : 0,
     });
     console.log(
         `ADMIN_BILLING_ACCEPTANCE_EVIDENCE ${JSON.stringify({
@@ -4438,7 +4471,8 @@ try {
                 concurrentSingleWinner: true,
                 providerIndependentProGift: true,
                 providerIndependentProFreeze: true,
-                compensationQuotaAllTariffs: true,
+                compensationQuotaAllTariffs: aiAcceptanceEnabled,
+                aiDisabledFailClosed: !aiAcceptanceEnabled,
                 databaseEffects: true,
             },
         })}`,
@@ -6132,25 +6166,35 @@ try {
         await lifecycleDatabase.onApplicationShutdown();
     }
 
-    await runAiProDomainAcceptance({
-        app,
-        pool,
-        ownerPool,
-        headers,
-        userId,
-        sessionId: secondUserSessionId,
-        suffix,
-        privateScopeId,
-        ingredientId: largeTenantIngredientId,
-        inventoryBatchId: createdBatch.id,
-        recipeId: publicRecipe.recipeId,
-        revisionId: publicRecipe.revisionId,
-        authorUsername: familyOwner.username,
-        familyId,
-        familyRecipient: familyOwner,
-        familyDonor: familyMember,
-        personalizationService: app.get(PersonalizationService),
-    });
+    if (aiAcceptanceEnabled) {
+        await runAiProDomainAcceptance({
+            app,
+            pool,
+            ownerPool,
+            headers,
+            userId,
+            sessionId: secondUserSessionId,
+            suffix,
+            privateScopeId,
+            ingredientId: largeTenantIngredientId,
+            inventoryBatchId: createdBatch.id,
+            recipeId: publicRecipe.recipeId,
+            revisionId: publicRecipe.revisionId,
+            authorUsername: familyOwner.username,
+            familyId,
+            familyRecipient: familyOwner,
+            familyDonor: familyMember,
+            personalizationService: app.get(PersonalizationService),
+        });
+    } else {
+        console.log(
+            `AI_PRO_DOMAIN_ACCEPTANCE_EVIDENCE ${JSON.stringify({
+                schema: 'ai-pro-domain-live-v1',
+                operationIds: [],
+                assertions: { disabledFailClosed: true, excludedByProductDecision: true },
+            })}`,
+        );
+    }
 
     await runRemainingDomainsAcceptance({
         app,

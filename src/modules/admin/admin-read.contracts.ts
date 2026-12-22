@@ -20,18 +20,79 @@ export const adminSectionSchema = z.enum([
     'access',
 ]);
 export type AdminSection = z.infer<typeof adminSectionSchema>;
-export const adminSearchSchema = z.strictObject({
-    queue: z.literal('recipes').optional(),
-    query: z.string().trim().max(100).optional(),
-    status: z.string().trim().max(64).optional(),
-    cursor: z
-        .string()
-        .regex(/^[A-Za-z0-9_-]+$/)
-        .max(1500)
-        .optional(),
-    limit: z.number().int().min(1).max(50).optional(),
-});
+const code = z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,99}$/);
+const environment = z.enum(['development', 'test', 'production']);
+const boundedRange = {
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+};
+const validateRange = (value: { from?: string | undefined; to?: string | undefined }, context: z.RefinementCtx) => {
+    if ((value.from === undefined) !== (value.to === undefined)) {
+        context.addIssue({ code: 'custom', path: value.from ? ['to'] : ['from'], message: 'Укажите обе границы' });
+        return;
+    }
+    if (!value.from || !value.to) return;
+    const from = Date.parse(value.from);
+    const to = Date.parse(value.to);
+    if (from >= to)
+        context.addIssue({ code: 'custom', path: ['to'], message: 'Конец диапазона должен быть позже начала' });
+    if (to - from > 31 * 86_400_000)
+        context.addIssue({ code: 'custom', path: ['to'], message: 'Диапазон не может превышать 31 день' });
+};
+export const adminSearchSchema = z
+    .strictObject({
+        queue: z.literal('recipes').optional(),
+        query: z.string().trim().max(100).optional(),
+        status: z.string().trim().max(64).optional(),
+        ...boundedRange,
+        action: code.optional(),
+        actorId: z.uuid().optional(),
+        requestId: z.uuid().optional(),
+        environment: environment.optional(),
+        kind: code.optional(),
+        metric: code.optional(),
+        cursor: z
+            .string()
+            .regex(/^[A-Za-z0-9_-]+$/)
+            .max(1500)
+            .optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+    })
+    .superRefine(validateRange);
 export type AdminSearch = z.infer<typeof adminSearchSchema>;
+
+export const adminMetricsSummaryInputSchema = z
+    .strictObject({
+        from: z.iso.datetime(),
+        to: z.iso.datetime(),
+        metric: code.optional(),
+        environment: environment.optional(),
+        limit: z.number().int().min(1).max(50).default(20),
+    })
+    .superRefine(validateRange);
+export type AdminMetricsSummaryInput = z.infer<typeof adminMetricsSummaryInputSchema>;
+const decimal = z.string().regex(/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/);
+export const adminMetricsSummarySchema = z.strictObject({
+    generatedAt: z.iso.datetime(),
+    from: z.iso.datetime(),
+    to: z.iso.datetime(),
+    groups: z.array(
+        z.strictObject({
+            metric: code,
+            unit: z.enum(['count', 'milliseconds']),
+            environment,
+            samples: z.number().int().nonnegative(),
+            minimum: decimal,
+            maximum: decimal,
+            average: decimal,
+            p50: decimal,
+            p95: decimal,
+        }),
+    ),
+});
 export const adminRecordSchema = z.strictObject({
     id: z.string().uuid(),
     title: z.string(),

@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
+import { APP_CONFIG, type AppConfig } from '../../shared/config/app-config.js';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
 import { AdminAccessService } from '../admin-auth/public.js';
 import type { Principal } from '../auth/auth.service.js';
@@ -14,7 +15,7 @@ import {
     newsResultSchema,
     type NewsItem,
 } from './admin-news.contracts.js';
-import { deliverNewsInApp, resolveNewsAudience } from './news-delivery.js';
+import { deliverNewsInApp, enqueueNewsEmail, resolveNewsAudience } from './news-delivery.js';
 
 type Tx = Transaction<DatabaseSchema>;
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -26,7 +27,34 @@ export class AdminNewsService {
         private readonly access: AdminAccessService,
         private readonly entitlements: EntitlementsService,
         private readonly legalConsents: LegalConsentService,
+        @Inject(APP_CONFIG) private readonly config: AppConfig,
     ) {}
+
+    private async capabilities(db: NonNullable<DatabaseService['db']> | Tx) {
+        const heartbeat = (
+            await sql<{ observed_at: Date; state: string }>`
+              select observed_at,state from meal.mail_worker_heartbeats where worker_kind='notification_email'
+            `.execute(db)
+        ).rows[0];
+        const emailWorkerReady =
+            !!heartbeat && heartbeat.state === 'ok' && Date.now() - heartbeat.observed_at.getTime() < 90_000;
+        const emailAvailable = this.config.NOTIFICATION_EMAIL_ENABLED && emailWorkerReady;
+        return {
+            in_app: { available: true as const, reason: null },
+            email: {
+                available: emailAvailable,
+                reason: emailAvailable
+                    ? null
+                    : this.config.NOTIFICATION_EMAIL_ENABLED
+                      ? 'notification_email_worker_unavailable'
+                      : 'notification_email_not_configured',
+            },
+            push: {
+                available: this.config.WEB_PUSH_ENABLED,
+                reason: this.config.WEB_PUSH_ENABLED ? null : 'web_push_not_configured',
+            },
+        };
+    }
 
     private async db() {
         if (!this.database.db || !(await this.database.ready())) throw new ServiceUnavailableException();
@@ -74,7 +102,13 @@ export class AdminNewsService {
     }
 
     async list() {
-        return newsResultSchema.parse({ items: await this.items(await this.db()), preview: null, message: '' });
+        const db = await this.db();
+        return newsResultSchema.parse({
+            items: await this.items(db),
+            preview: null,
+            message: '',
+            channelCapabilities: await this.capabilities(db),
+        });
     }
 
     private async audit(tx: Tx, actor: Principal, action: string, id: string, requestId: string, details: unknown) {
@@ -111,12 +145,14 @@ export class AdminNewsService {
                 items: await this.items(db),
                 preview: { id: item.id, version: item.version, recipients, preliminary: true, mock: false },
                 message: 'Предварительная аудитория рассчитана по текущим данным.',
+                channelCapabilities: await this.capabilities(db),
             });
         }
         return this.database.transaction(async (tx) => {
             const idempotencyKey = 'idempotencyKey' in command ? command.idempotencyKey : null;
             const operation = `admin.news.${command.action}`;
             const requestHash = createHash('sha256').update(JSON.stringify(command)).digest('hex');
+            const channelCapabilities = await this.capabilities(tx);
             if (idempotencyKey) {
                 const prior = await tx
                     .selectFrom('idempotency_records')
@@ -127,7 +163,7 @@ export class AdminNewsService {
                     .executeTakeFirst();
                 if (prior) {
                     if (prior.request_hash !== requestHash) throw new ConflictException('Ключ команды уже использован');
-                    return newsResultSchema.parse(prior.response_snapshot);
+                    return newsResultSchema.parse({ ...(prior.response_snapshot as object), channelCapabilities });
                 }
             }
             if (command.action === 'save') {
@@ -184,10 +220,13 @@ export class AdminNewsService {
                 if (item.version !== command.version) throw new ConflictException('Новость изменилась');
                 if (command.action === 'launch') {
                     await this.access.assertCritical(tx, actor);
-                    if (item.content.channels.some((channel) => channel !== 'in_app'))
+                    if (
+                        (item.content.channels.includes('email') && !channelCapabilities.email.available) ||
+                        (item.content.channels.includes('push') && !channelCapabilities.push.available)
+                    )
                         throw new ServiceUnavailableException({
                             code: 'NEWS_EXTERNAL_DELIVERY_UNAVAILABLE',
-                            message: 'Email и push недоступны до подключения провайдеров.',
+                            message: 'Один из выбранных каналов не настроен.',
                         });
                     if (command.scheduledAt) {
                         const scheduledAt = new Date(command.scheduledAt);
@@ -201,7 +240,7 @@ export class AdminNewsService {
                         await this.audit(tx, actor, 'admin.news.schedule', item.id, command.idempotencyKey, {
                             revision: item.history.length + 1,
                             scheduledAt: scheduledAt.toISOString(),
-                            channels: ['in_app'],
+                            channels: item.content.channels,
                         });
                     } else {
                         const recipients = await resolveNewsAudience(
@@ -210,16 +249,18 @@ export class AdminNewsService {
                             this.entitlements,
                             this.legalConsents,
                         );
-                        await deliverNewsInApp(tx, item.id, item.history.length + 1, item.content, recipients);
+                        if (item.content.channels.includes('in_app') || item.content.channels.includes('push'))
+                            await deliverNewsInApp(tx, item.id, item.history.length + 1, item.content, recipients);
                         await tx
                             .updateTable('announcements')
                             .set({ status: 'published', publish_at: new Date(), version: sql`version+1` })
                             .where('id', '=', item.id)
                             .execute();
+                        await enqueueNewsEmail(tx, item.id, String(item.history.length + 1), item.content, recipients);
                         await this.audit(tx, actor, 'admin.news.publish', item.id, command.idempotencyKey, {
                             revision: item.history.length + 1,
                             recipients: recipients.length,
-                            channels: ['in_app'],
+                            channels: item.content.channels,
                         });
                     }
                 } else if (command.action === 'cancel') {
@@ -232,10 +273,13 @@ export class AdminNewsService {
                         .execute();
                     await this.audit(tx, actor, 'admin.news.cancel', item.id, command.idempotencyKey, {});
                 } else {
-                    if (item.content.channels.some((channel) => channel !== 'in_app'))
+                    if (
+                        (item.content.channels.includes('email') && !channelCapabilities.email.available) ||
+                        (item.content.channels.includes('push') && !channelCapabilities.push.available)
+                    )
                         throw new ServiceUnavailableException({
                             code: 'NEWS_EXTERNAL_DELIVERY_UNAVAILABLE',
-                            message: 'Тест email/push недоступен до подключения провайдеров.',
+                            message: 'Один из выбранных каналов не настроен.',
                         });
                     const recipients = new Set<string>();
                     if (command.recipients.includes('admin')) recipients.add(actor.id);
@@ -247,26 +291,39 @@ export class AdminNewsService {
                         );
                         moderators.rows.forEach((row) => recipients.add(row.id));
                     }
-                    for (const userId of recipients)
-                        await tx
-                            .insertInto('notifications')
-                            .values({
-                                id: randomUUID(),
-                                category: 'news',
-                                priority: 'informational',
-                                payload_minimized: { type: 'news-test', newsId: item.id, title: item.content.title },
-                                dedup_key: `news-test:${command.idempotencyKey}:${userId}`,
-                                available_at: new Date(),
-                                read_at: null,
-                                fullscreen_seen_at: null,
-                                user_id: userId,
-                                ownership_transfer_id: null,
-                                announcement_id: item.id,
-                            })
-                            .execute();
+                    if (item.content.channels.includes('in_app') || item.content.channels.includes('push'))
+                        for (const userId of recipients)
+                            await tx
+                                .insertInto('notifications')
+                                .values({
+                                    id: randomUUID(),
+                                    category: 'news',
+                                    priority: 'informational',
+                                    payload_minimized: {
+                                        type: 'news-test',
+                                        newsId: item.id,
+                                        title: item.content.title,
+                                    },
+                                    dedup_key: `news-test:${command.idempotencyKey}:${userId}`,
+                                    available_at: new Date(),
+                                    read_at: null,
+                                    fullscreen_seen_at: null,
+                                    user_id: userId,
+                                    ownership_transfer_id: null,
+                                    announcement_id: item.id,
+                                })
+                                .execute();
+                    await enqueueNewsEmail(
+                        tx,
+                        item.id,
+                        `test:${command.idempotencyKey}`,
+                        item.content,
+                        [...recipients],
+                        true,
+                    );
                     await this.audit(tx, actor, 'admin.news.test', item.id, command.idempotencyKey, {
                         recipients: recipients.size,
-                        channels: ['in_app'],
+                        channels: item.content.channels,
                     });
                 }
             }
@@ -281,6 +338,7 @@ export class AdminNewsService {
                         : command.action === 'test'
                           ? 'Тестовое сообщение доставлено внутри приложения.'
                           : 'Изменения сохранены.',
+                channelCapabilities,
             });
             if (idempotencyKey)
                 await tx

@@ -23,6 +23,7 @@ export const productSummarySchema = z.strictObject({
     id: z.uuid(),
     name: z.string(),
     categoryCode: z.string(),
+    secondaryCategoryCodes: z.array(z.string()),
     defaultUnit: productUnit,
     status: z.enum(['approved', 'pending']),
     owned: z.boolean(),
@@ -61,7 +62,16 @@ export const productListSchema = z.strictObject({
 });
 export const productResultSchema = z.strictObject({ product: productDetailSchema });
 export const productReferenceSchema = z.strictObject({
-    categories: z.array(z.strictObject({ id: z.uuid(), code: z.string(), name: z.string() })),
+    categories: z.array(
+        z.strictObject({
+            id: z.uuid(),
+            code: z.string(),
+            name: z.string(),
+            parentId: z.uuid().nullable(),
+            description: z.string().nullable(),
+            sortOrder: z.number().int().nonnegative(),
+        }),
+    ),
     allergens: z.array(z.strictObject({ code: z.string(), name: z.string() })),
 });
 export const productSearchSchema = z.strictObject({
@@ -72,32 +82,50 @@ export const productSearchSchema = z.strictObject({
         .string()
         .regex(/^\d{8,14}$/)
         .optional(),
-});
-export const productProposalSchema = z.strictObject({
-    idempotencyKey: z.uuid(),
-    name: z.string().trim().min(1).max(200),
-    categoryId: z.uuid(),
-    unit: productUnit,
-    brand: z.string().trim().min(1).max(120).nullable(),
-    packageQuantity: productDecimal.nullable(),
-    barcode: z
+    category: z
         .string()
-        .regex(/^\d{8,14}$/)
-        .nullable(),
-    compositionText: z.string().trim().max(10000).nullable(),
-    kcal: productDecimal.nullable(),
-    protein: productDecimal.nullable(),
-    fat: productDecimal.nullable(),
-    carbs: productDecimal.nullable(),
-    nutritionBasisUnit: z.enum(['g', 'ml']),
-    allergens: z
-        .array(
-            z.strictObject({ code: z.string().min(1).max(60), status: z.enum(['contains', 'may_contain', 'unknown']) }),
-        )
-        .max(64),
-    source: z.enum(['user', 'ocr']).default('user'),
-    sourceText: z.string().max(20000).nullable().default(null),
+        .trim()
+        .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/)
+        .max(120)
+        .optional(),
 });
+export const productProposalSchema = z
+    .strictObject({
+        idempotencyKey: z.uuid(),
+        name: z.string().trim().min(1).max(200),
+        categoryId: z.uuid(),
+        secondaryCategoryIds: z.array(z.uuid()).max(20).default([]),
+        unit: productUnit,
+        brand: z.string().trim().min(1).max(120).nullable(),
+        packageQuantity: productDecimal.nullable(),
+        barcode: z
+            .string()
+            .regex(/^\d{8,14}$/)
+            .nullable(),
+        compositionText: z.string().trim().max(10000).nullable(),
+        kcal: productDecimal.nullable(),
+        protein: productDecimal.nullable(),
+        fat: productDecimal.nullable(),
+        carbs: productDecimal.nullable(),
+        nutritionBasisUnit: z.enum(['g', 'ml']),
+        allergens: z
+            .array(
+                z.strictObject({
+                    code: z.string().min(1).max(60),
+                    status: z.enum(['contains', 'may_contain', 'unknown']),
+                }),
+            )
+            .max(64),
+        source: z.enum(['user', 'ocr']).default('user'),
+        sourceText: z.string().max(20000).nullable().default(null),
+    })
+    .superRefine((value, context) => {
+        const unique = new Set(value.secondaryCategoryIds);
+        if (unique.size !== value.secondaryCategoryIds.length)
+            context.addIssue({ code: 'custom', path: ['secondaryCategoryIds'], message: 'Duplicate category' });
+        if (unique.has(value.categoryId))
+            context.addIssue({ code: 'custom', path: ['secondaryCategoryIds'], message: 'Primary category repeated' });
+    });
 export type ProductProposal = z.infer<typeof productProposalSchema>;
 export type ProductDetail = z.infer<typeof productDetailSchema>;
 export type ProductSearch = z.infer<typeof productSearchSchema>;

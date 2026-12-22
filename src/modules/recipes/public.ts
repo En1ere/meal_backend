@@ -12,6 +12,8 @@ export {
     recipePersonalSchema,
     recipeResultSchema,
     recipeSummarySchema,
+    recipeTagReferenceSchema,
+    recipeTagReferencesSchema,
     recipesListSchema,
     recipesQuerySchema,
     type RecipeDetail,

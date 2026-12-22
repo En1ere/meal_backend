@@ -11,7 +11,15 @@ import { z } from 'zod';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
 import type { Principal } from '../auth/auth.service.js';
-import { adminRecordSchema, type AdminRecord, type AdminSearch, type AdminSection } from './admin-read.contracts.js';
+import {
+    adminMetricsSummaryInputSchema,
+    adminMetricsSummarySchema,
+    adminRecordSchema,
+    type AdminMetricsSummaryInput,
+    type AdminRecord,
+    type AdminSearch,
+    type AdminSection,
+} from './admin-read.contracts.js';
 import { adminSources } from './admin-read.sources.js';
 import { adminRelatedSources, relatedCollections } from './admin-related.sources.js';
 import type { AdminRelatedSearch } from './admin-read.contracts.js';
@@ -27,12 +35,31 @@ export function cursorBinding(section: AdminSection, input: AdminSearch, actor: 
                 input.queue ?? '',
                 input.query ?? '',
                 input.status ?? '',
+                input.from ?? '',
+                input.to ?? '',
+                input.action ?? '',
+                input.actorId ?? '',
+                input.requestId ?? '',
+                input.environment ?? '',
+                input.kind ?? '',
+                input.metric ?? '',
                 input.limit ?? 25,
                 actor.id,
                 actor.sessionId,
             ]),
         )
         .digest('hex');
+}
+type TimelineCursor = Readonly<{ id: string; at: Date }>;
+export function decodeAdminTimelineCursor(cursor: string | undefined, binding: string): TimelineCursor | null {
+    if (!cursor) return null;
+    try {
+        const data: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+        const parsed = z.strictObject({ id: uuid, at: z.iso.datetime(), binding: z.literal(binding) }).parse(data);
+        return { id: parsed.id, at: new Date(parsed.at) };
+    } catch {
+        throw new BadRequestException('Invalid cursor');
+    }
 }
 export function decodeAdminCursor(cursor: string | undefined, binding: string): string | null {
     if (!cursor) return null;
@@ -64,7 +91,7 @@ export function projectAdminRecord(section: Exclude<AdminSection, 'overview'>, r
         id: row.id,
         title: value(row[source.title] ?? null) ?? String(row.id),
         status,
-        updatedAt: null,
+        updatedAt: value(row[source.time ?? 'created_at'] ?? null),
         version: String(row.version ?? '1'),
         fields: [
             { key: 'createdAt', label: 'Создано', value: value(row.created_at ?? null) },
@@ -73,14 +100,7 @@ export function projectAdminRecord(section: Exclude<AdminSection, 'overview'>, r
         related: (source.related ?? []).flatMap(([key, label, target]) =>
             row[key] ? [{ label, section: target, id: row[key] }] : [],
         ),
-        actions: [
-            {
-                key: 'change',
-                label: 'Изменить',
-                enabled: false,
-                reason: 'Изменение доступно только через согласованную доменную команду с проверкой последствий.',
-            },
-        ],
+        actions: [],
     });
 }
 
@@ -157,11 +177,13 @@ export class AdminReadService {
     }
     async search(section: AdminSection, input: AdminSearch, actor: Principal, requestId: string) {
         if (input.queue && section !== 'queues') throw new BadRequestException();
+        this.assertStructuredFilters(section, input);
         const binding = cursorBinding(section, input, actor);
-        const after = decodeAdminCursor(input.cursor, binding);
+        const after = decodeAdminTimelineCursor(input.cursor, binding);
         return this.run(actor, section, undefined, requestId, async (tx) => {
             if (section === 'overview') return this.overview(tx, actor);
             const source = adminSources[section];
+            const timeColumn = source.time ?? 'created_at';
             if (source.requiresQuery && !input.query)
                 return {
                     section,
@@ -172,7 +194,7 @@ export class AdminReadService {
                 };
             const conditions = [sql`true`];
             if (input.queue === 'recipes') conditions.push(sql`kind = 'recipe'`);
-            if (after) conditions.push(sql`id > ${after}::uuid`);
+            if (after) conditions.push(sql`(${sql.ref(timeColumn)},id) < (${after.at}::timestamptz,${after.id}::uuid)`);
             if (input.status) {
                 if (!source.status) throw new BadRequestException('Status filter is not supported by this section');
                 conditions.push(sql`${sql.ref(source.status)} = ${input.status}`);
@@ -193,11 +215,22 @@ export class AdminReadService {
                         sql`strpos(lower(${sql.ref(source.title)}::text), ${input.query.toLowerCase()}) > 0`,
                     );
             }
+            if (input.from && input.to) {
+                conditions.push(sql`${sql.ref(timeColumn)} >= ${new Date(input.from)}::timestamptz`);
+                conditions.push(sql`${sql.ref(timeColumn)} < ${new Date(input.to)}::timestamptz`);
+            }
+            if (input.action) conditions.push(sql`action = ${input.action}`);
+            if (input.actorId) conditions.push(sql`actor_id = ${input.actorId}::uuid`);
+            if (input.requestId) conditions.push(sql`request_id = ${input.requestId}::uuid`);
+            if (input.environment) conditions.push(sql`environment = ${input.environment}`);
+            if (input.kind) conditions.push(sql`kind = ${input.kind}`);
+            if (input.metric) conditions.push(sql`event_name = ${input.metric}`);
             const columns = [
                 ...new Set([
                     'id',
                     'version',
                     ...(section === 'errors' || section === 'metrics' ? [] : ['created_at']),
+                    timeColumn,
                     source.title,
                     ...(source.status ? [source.status] : []),
                     ...source.fields.map(([key]) => key),
@@ -206,7 +239,7 @@ export class AdminReadService {
             ];
             const limit = input.limit ?? 25;
             const result =
-                await sql<Row>`select ${sql.join(columns.map((column) => sql.ref(column)))} from ${sql.table(`meal.${source.table}`)} where ${sql.join(conditions, sql` and `)} order by id limit ${limit + 1}`.execute(
+                await sql<Row>`select ${sql.join(columns.map((column) => sql.ref(column)))} from ${sql.table(`meal.${source.table}`)} where ${sql.join(conditions, sql` and `)} order by ${sql.ref(timeColumn)} desc,id desc limit ${limit + 1}`.execute(
                     tx,
                 );
             const page = result.rows.slice(0, limit);
@@ -218,9 +251,63 @@ export class AdminReadService {
                 items: page.map((row) => projectAdminRecord(section, row)),
                 nextCursor:
                     result.rows.length > limit && last
-                        ? Buffer.from(JSON.stringify({ id: last.id, binding })).toString('base64url')
+                        ? Buffer.from(
+                              JSON.stringify({
+                                  id: last.id,
+                                  at: new Date(last[timeColumn] as Date | string).toISOString(),
+                                  binding,
+                              }),
+                          ).toString('base64url')
                         : null,
             };
+        });
+    }
+    private assertStructuredFilters(section: AdminSection, input: AdminSearch): void {
+        const allowed = (field: keyof AdminSearch, sections: readonly AdminSection[]) => {
+            if (input[field] !== undefined && !sections.includes(section))
+                throw new BadRequestException(`${String(field)} filter is not supported by this section`);
+        };
+        allowed('from', ['audit', 'errors', 'metrics', 'operations']);
+        allowed('to', ['audit', 'errors', 'metrics', 'operations']);
+        allowed('action', ['audit']);
+        allowed('actorId', ['audit']);
+        allowed('requestId', ['audit', 'errors']);
+        allowed('environment', ['errors', 'metrics']);
+        allowed('kind', ['operations']);
+        allowed('metric', ['metrics']);
+    }
+    async metricsSummary(raw: AdminMetricsSummaryInput, actor: Principal, requestId: string) {
+        const input = adminMetricsSummaryInputSchema.parse(raw);
+        return this.run(actor, 'metrics', undefined, requestId, async (tx) => {
+            const conditions = [
+                sql`occurred_at >= ${new Date(input.from)}::timestamptz`,
+                sql`occurred_at < ${new Date(input.to)}::timestamptz`,
+            ];
+            if (input.metric) conditions.push(sql`event_name = ${input.metric}`);
+            if (input.environment) conditions.push(sql`environment = ${input.environment}`);
+            const result = await sql<{
+                metric: string;
+                unit: 'count' | 'milliseconds';
+                environment: 'development' | 'test' | 'production';
+                samples: number;
+                minimum: string;
+                maximum: string;
+                average: string;
+                p50: string;
+                p95: string;
+            }>`select event_name metric,unit,environment,count(*)::int samples,
+                min(metric_value)::text minimum,max(metric_value)::text maximum,avg(metric_value)::text average,
+                percentile_cont(0.5) within group(order by metric_value)::text p50,
+                percentile_cont(0.95) within group(order by metric_value)::text p95
+              from meal.admin_metric_events where ${sql.join(conditions, sql` and `)}
+              group by event_name,unit,environment order by count(*) desc,event_name,unit,environment
+              limit ${input.limit}`.execute(tx);
+            return adminMetricsSummarySchema.parse({
+                generatedAt: new Date().toISOString(),
+                from: input.from,
+                to: input.to,
+                groups: result.rows,
+            });
         });
     }
     async detail(section: AdminSection, id: string, actor: Principal, requestId: string) {

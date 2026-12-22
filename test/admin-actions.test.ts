@@ -56,7 +56,10 @@ function memoryService(rows: Record<string, unknown>, writes: string[]) {
         ready: () => Promise.resolve(true),
         transaction: (callback: (value: typeof tx) => Promise<unknown>) => callback(tx),
     } as unknown as DatabaseService;
-    return new AdminActionsService(database);
+    return new AdminActionsService(database, {
+        NOTIFICATION_EMAIL_ENABLED: false,
+        WEB_PUSH_ENABLED: false,
+    } as never);
 }
 await test('notification preferences default off, project mobile channel, and reject unverified email before writes', async () => {
     const writes: string[] = [];
@@ -68,6 +71,12 @@ await test('notification preferences default off, project mobile channel, and re
     assert.deepEqual(await service.preferences(actor, randomUUID()), {
         preferences: { browser: false, mobilePush: false, email: false },
         verifiedEmail: 'admin@example.test',
+        deliveryAvailable: { browser: true, mobilePush: false, email: false },
+        deliveryReasons: {
+            browser: null,
+            mobilePush: 'web_push_not_configured',
+            email: 'notification_email_not_configured',
+        },
     });
     rows.notification_preferences = [{ channel: 'mobile_push', enabled: true }];
     assert.equal((await service.preferences(actor, randomUUID())).preferences.mobilePush, true);

@@ -1,6 +1,6 @@
 {
     "name": "meal-planner-back",
-    "version": "0.0.310",
+    "version": "0.0.314",
     "private": true,
     "type": "module",
     "engines": {
@@ -8,6 +8,9 @@
         "npm": ">=11 <12"
     },
     "packageManager": "npm@11.17.0",
+    "overrides": {
+        "semver": "7.8.6"
+    },
     "scripts": {
         "dev": "node --env-file-if-exists=.local/backend.env --env-file-if-exists=.env --watch dist/src/main.js",
         "build": "tsc -p tsconfig.json",

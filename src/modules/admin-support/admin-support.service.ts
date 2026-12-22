@@ -11,6 +11,7 @@ import { sql, type Transaction } from 'kysely';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
 import type { Principal } from '../auth/auth.service.js';
+import { MediaStorageService } from '../media-storage/public.js';
 import {
     supportCreateSchema,
     supportManageSchema,
@@ -22,7 +23,10 @@ type Tx = Transaction<DatabaseSchema>;
 
 @Injectable()
 export class AdminSupportService {
-    constructor(private readonly database: DatabaseService) {}
+    constructor(
+        private readonly database: DatabaseService,
+        private readonly media: MediaStorageService,
+    ) {}
 
     private async db() {
         if (!this.database.db || !(await this.database.ready())) throw new ServiceUnavailableException();
@@ -53,7 +57,7 @@ export class AdminSupportService {
             .where('id', '=', ticketId)
             .executeTakeFirst();
         if (!ticket) throw new NotFoundException();
-        const [staff, messages, events, attachments] = await Promise.all([
+        const [staff, messages, events, attachments, mediaCapability] = await Promise.all([
             db
                 .selectFrom('staff_role_assignments')
                 .innerJoin('users', 'users.id', 'staff_role_assignments.user_id')
@@ -87,11 +91,14 @@ export class AdminSupportService {
                     'media_assets.size_bytes',
                     'media_assets.status',
                     'media_links.support_message_id',
+                    'media_links.moderation_state',
+                    'media_links.moderation_reason',
                 ])
                 .where('media_links.support_message_id', 'is not', null)
                 .where('support_messages.ticket_id', '=', ticketId)
                 .limit(100)
                 .execute(),
+            this.media.capability(),
         ]);
         const revisions = new Map<string, { body: string; createdAt: string }[]>();
         for (const event of events) {
@@ -124,11 +131,20 @@ export class AdminSupportService {
                 type: row.mime,
                 size: Number(row.size_bytes),
                 duration: null,
-                status: ['uploading', 'pending', 'ready', 'rejected', 'hidden'].includes(row.status)
-                    ? row.status
-                    : 'pending',
-                reason: row.status === 'pending' ? 'Ожидает проверки медиасканером' : null,
+                status:
+                    row.moderation_state === 'hidden'
+                        ? 'hidden'
+                        : ['uploading', 'pending', 'ready', 'rejected'].includes(row.status)
+                          ? row.status
+                          : 'pending',
+                reason:
+                    row.moderation_state === 'hidden'
+                        ? row.moderation_reason
+                        : row.status === 'pending'
+                          ? 'Ожидает проверки медиасканером'
+                          : null,
             })),
+            mediaCapability,
         });
     }
 
@@ -190,10 +206,6 @@ export class AdminSupportService {
 
     manage(ticketId: string, raw: unknown, actor: Principal, requestId: string) {
         const input = supportManageSchema.parse(raw);
-        if (input.action === 'attach')
-            throw new ServiceUnavailableException('Object storage and media scanner are not configured');
-        if (input.action === 'hide')
-            throw new ServiceUnavailableException('Media moderation requires configured object storage');
         return this.database.transaction(async (tx) => {
             await this.assertActor(tx, actor);
             return this.idempotent(
@@ -283,6 +295,59 @@ export class AdminSupportService {
                             { messageId: message.id, body: message.body },
                             { messageId: message.id, body: input.text },
                         );
+                    } else if (input.action === 'attach') {
+                        if (!input.targetId || input.assetIds.length < 1)
+                            throw new ConflictException('Message and ready assets are required');
+                        const ready = await sql<{ count: string }>`select count(distinct a.id)::text count
+                          from meal.media_assets a join meal.media_upload_reservations r on r.asset_id=a.id
+                          join meal.media_links l on l.asset_id=a.id
+                          where a.id=any(${input.assetIds}::uuid[]) and a.status='ready' and r.staff_context
+                            and r.purpose='support_attachment' and r.support_message_id=${input.targetId}::uuid
+                            and l.support_message_id=${input.targetId}::uuid and l.moderation_state='visible'
+                            and exists(select 1 from meal.support_messages m where m.id=${input.targetId}::uuid
+                              and m.ticket_id=${ticketId}::uuid)
+                            and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id
+                              and j.kind='image_cdr' and j.status='succeeded')
+                            and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id
+                              and j.kind='malware_scan' and j.status='succeeded')`.execute(tx);
+                        if (Number(ready.rows[0]?.count ?? 0) !== new Set(input.assetIds).size)
+                            throw new ConflictException('Attachment is not ready or target-bound');
+                        await tx
+                            .updateTable('support_tickets')
+                            .set({ version: Number(ticket.version) + 1 })
+                            .where('id', '=', ticketId)
+                            .execute();
+                        await this.event(tx, ticketId, actor.id, 'attachments_confirmed', null, {
+                            messageId: input.targetId,
+                            assetIds: [...new Set(input.assetIds)],
+                        });
+                    } else if (input.action === 'hide') {
+                        if (!input.targetId || !input.text)
+                            throw new ConflictException('Attachment and reason are required');
+                        const hidden = await sql<{
+                            id: string;
+                        }>`update meal.media_links l set moderation_state='hidden',
+                          moderation_reason=${input.text},moderated_at=now(),moderated_by=${actor.id}::uuid,version=version+1
+                          from meal.support_messages m where l.asset_id=${input.targetId}::uuid
+                            and l.support_message_id=m.id and m.ticket_id=${ticketId}::uuid
+                            and l.moderation_state='visible' returning l.id`.execute(tx);
+                        if (!hidden.rows[0]) {
+                            const prior = await sql<{ hidden: boolean }>`select exists(select 1 from meal.media_links l
+                              join meal.support_messages m on m.id=l.support_message_id where l.asset_id=${input.targetId}::uuid
+                                and m.ticket_id=${ticketId}::uuid and l.moderation_state='hidden'
+                                and l.moderation_reason=${input.text}) hidden`.execute(tx);
+                            if (!prior.rows[0]?.hidden)
+                                throw new ConflictException('Attachment changed or unavailable');
+                        }
+                        await tx
+                            .updateTable('support_tickets')
+                            .set({ version: Number(ticket.version) + 1 })
+                            .where('id', '=', ticketId)
+                            .execute();
+                        await this.event(tx, ticketId, actor.id, 'attachment_hidden', null, {
+                            assetId: input.targetId,
+                            reason: input.text,
+                        });
                     }
                     const version = String(Number(ticket.version) + 1);
                     await this.audit(

@@ -41,3 +41,4 @@ export {
     type ReservedRefund,
 } from './payment-application.js';
 export { PostgresPaymentRepository } from './payment-postgres.repository.js';
+export { PaymentWebhookController } from './payment-webhook.http.js';

@@ -37,6 +37,14 @@ export const mediaPurposePolicies: Readonly<Record<MediaPurpose, MediaPurposePol
         publishable: true,
         userReservable: false,
     },
+    governed_icon: {
+        purpose: 'governed_icon',
+        maximumBytes: 1 * mib,
+        acceptedMimeTypes: ['image/png', 'image/webp'],
+        retentionClass: 'public-governed-content-v1',
+        publishable: true,
+        userReservable: false,
+    },
     inventory_source: {
         purpose: 'inventory_source',
         maximumBytes: 10 * mib,

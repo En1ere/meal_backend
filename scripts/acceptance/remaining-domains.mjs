@@ -238,7 +238,8 @@ export async function runRemainingDomainsAcceptance({
         200,
         'inventory ingest scan',
     ).json().data;
-    assert.deepEqual(keys(scanned), ['images', 'warnings']);
+    assert.deepEqual(keys(scanned), ['images', 'requiresReview', 'warnings']);
+    assert.equal(scanned.requiresReview, true);
     assert.equal(
         Number((await pool.query('select count(*) from meal.inventory_batches')).rows[0].count),
         inventoryBefore,

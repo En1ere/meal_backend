@@ -54,6 +54,12 @@ export const notificationCenterSchema = z.strictObject({
     verifiedEmail: z.email().nullable(),
     items: z.array(notificationItemSchema),
     deliveryConnected: z.boolean(),
+    deliveryAvailable: z.strictObject({ browser: z.literal(true), mobilePush: z.boolean(), email: z.boolean() }),
+    deliveryReasons: z.strictObject({
+        browser: z.null(),
+        mobilePush: z.string().nullable(),
+        email: z.string().nullable(),
+    }),
 });
 export type NotificationCenterSettings = z.infer<typeof notificationCenterSettingsSchema>;
 export type NotificationCategory = z.infer<typeof notificationCategorySchema>;

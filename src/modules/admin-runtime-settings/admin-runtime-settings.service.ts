@@ -8,6 +8,7 @@ import type { Principal } from '../auth/auth.service.js';
 import { AdminAccessService } from '../admin-auth/public.js';
 import {
     runtimeSettingsTabSchema,
+    accountMailReconciliationSchema,
     webPushPolicyExecuteSchema,
     webPushPolicyInputSchema,
     type WebPushPolicyInput,
@@ -72,6 +73,68 @@ export class AdminRuntimeSettingsService {
         const selectedTab = runtimeSettingsTabSchema.parse(rawTab ?? 'notifications');
         const db = await this.db();
         const policy = await this.policy(db);
+        const accountMail = (
+            await sql<{
+                queued: number;
+                unknown: number;
+                failed: number;
+                oldest: Date | null;
+                accepted: Date | null;
+                heartbeat: Date | null;
+                worker_state: string | null;
+            }>`
+          select (select count(*)::int from meal.account_mail_deliveries where status in ('queued','retry_scheduled')) queued,
+            (select count(*)::int from meal.account_mail_deliveries where status='unknown') unknown,
+            (select count(*)::int from meal.account_mail_deliveries where status='failed') failed,
+            (select min(available_at) from meal.account_mail_deliveries where status in ('queued','retry_scheduled')) oldest,
+            (select max(accepted_at) from meal.account_mail_deliveries) accepted,
+            (select observed_at from meal.mail_worker_heartbeats where worker_kind='account_mail') heartbeat,
+            (select state from meal.mail_worker_heartbeats where worker_kind='account_mail') worker_state`.execute(db)
+        ).rows[0] ?? {
+            queued: 0,
+            unknown: 0,
+            failed: 0,
+            oldest: null,
+            accepted: null,
+            heartbeat: null,
+            worker_state: null,
+        };
+        const accountMailFresh =
+            !!accountMail.heartbeat &&
+            Date.now() - accountMail.heartbeat.getTime() < 90_000 &&
+            accountMail.worker_state === 'ok';
+        const notificationEmail = (
+            await sql<{
+                queued: number;
+                unknown: number;
+                failed: number;
+                oldest: Date | null;
+                accepted: Date | null;
+                heartbeat: Date | null;
+                worker_state: string | null;
+            }>`
+          select (select count(*)::int from meal.notification_email_jobs where state in ('queued','deferred')) queued,
+            (select count(*)::int from meal.notification_email_jobs where state='unknown') unknown,
+            (select count(*)::int from meal.notification_email_jobs where state in ('failed','bounced','complained')) failed,
+            (select min(next_attempt_at) from meal.notification_email_jobs where state in ('queued','deferred')) oldest,
+            (select max(accepted_at) from meal.notification_email_jobs) accepted,
+            (select observed_at from meal.mail_worker_heartbeats where worker_kind='notification_email') heartbeat,
+            (select state from meal.mail_worker_heartbeats where worker_kind='notification_email') worker_state`.execute(
+                db,
+            )
+        ).rows[0] ?? {
+            queued: 0,
+            unknown: 0,
+            failed: 0,
+            oldest: null,
+            accepted: null,
+            heartbeat: null,
+            worker_state: null,
+        };
+        const notificationEmailFresh =
+            !!notificationEmail.heartbeat &&
+            Date.now() - notificationEmail.heartbeat.getTime() < 90_000 &&
+            notificationEmail.worker_state === 'ok';
         const localBackup = await this.localBackup.read();
         const localBackupData = localBackup.availability === 'available' ? localBackup.data : null;
         const lastSuccessAgeSeconds = localBackupData?.lastSuccessAt
@@ -167,10 +230,62 @@ export class AdminRuntimeSettingsService {
                 key: 'account-mail',
                 label: 'Транзакционная почта',
                 value: this.config.ACCOUNT_MAIL_ENABLED ? 'enabled' : 'disabled',
-                status: this.config.ACCOUNT_MAIL_ENABLED ? 'active' : 'blocked',
-                readiness: this.config.ACCOUNT_MAIL_ENABLED ? 'ready' : 'owner_input',
-                blockers: this.config.ACCOUNT_MAIL_ENABLED ? [] : ['smtp_credentials_missing'],
+                status: this.config.ACCOUNT_MAIL_ENABLED && accountMailFresh ? 'active' : 'blocked',
+                readiness:
+                    this.config.ACCOUNT_MAIL_ENABLED && accountMailFresh
+                        ? 'ready'
+                        : this.config.ACCOUNT_MAIL_ENABLED
+                          ? 'external_dependency'
+                          : 'owner_input',
+                updatedAt: accountMail.heartbeat?.toISOString() ?? null,
+                blockers: this.config.ACCOUNT_MAIL_ENABLED
+                    ? [
+                          ...(!accountMailFresh ? ['mail_worker_heartbeat_stale'] : []),
+                          ...(accountMail.unknown ? ['unknown_delivery_requires_reconciliation'] : []),
+                      ]
+                    : ['smtp_credentials_missing'],
                 affectedServices: ['mail-worker'],
+                checks: [
+                    `queued=${accountMail.queued}`,
+                    `unknown=${accountMail.unknown}`,
+                    `failed=${accountMail.failed}`,
+                    `oldest=${accountMail.oldest?.toISOString() ?? 'none'}`,
+                    `lastAccepted=${accountMail.accepted?.toISOString() ?? 'none'}`,
+                ],
+            }),
+            base({
+                tab: 'mail',
+                key: 'notification-email',
+                label: 'Почта уведомлений',
+                value: this.config.NOTIFICATION_EMAIL_ENABLED ? 'enabled' : 'disabled',
+                status:
+                    this.config.NOTIFICATION_EMAIL_ENABLED && notificationEmailFresh
+                        ? 'partial'
+                        : this.config.NOTIFICATION_EMAIL_ENABLED
+                          ? 'blocked'
+                          : 'disabled',
+                readiness:
+                    this.config.NOTIFICATION_EMAIL_ENABLED && notificationEmailFresh
+                        ? 'external_dependency'
+                        : this.config.NOTIFICATION_EMAIL_ENABLED
+                          ? 'external_dependency'
+                          : 'owner_input',
+                updatedAt: notificationEmail.heartbeat?.toISOString() ?? null,
+                blockers: this.config.NOTIFICATION_EMAIL_ENABLED
+                    ? [
+                          ...(!notificationEmailFresh ? ['notification_email_worker_heartbeat_stale'] : []),
+                          'provider_webhook_adapter_missing',
+                          ...(notificationEmail.unknown ? ['unknown_delivery_requires_reconciliation'] : []),
+                      ]
+                    : ['smtp_credentials_missing'],
+                checks: [
+                    `queued=${notificationEmail.queued}`,
+                    `unknown=${notificationEmail.unknown}`,
+                    `failed=${notificationEmail.failed}`,
+                    `oldest=${notificationEmail.oldest?.toISOString() ?? 'none'}`,
+                    `lastAccepted=${notificationEmail.accepted?.toISOString() ?? 'none'}`,
+                ],
+                affectedServices: ['notification-email-worker'],
             }),
             base({
                 tab: 'storage',
@@ -474,6 +589,62 @@ export class AdminRuntimeSettingsService {
                 })
                 .execute();
             return result;
+        });
+    }
+    reconcileAccountMail(actor: Principal, raw: unknown) {
+        const input = accountMailReconciliationSchema.parse(raw);
+        return this.database.transaction(async (tx) => {
+            await this.access.assertAdminRole(tx, actor);
+            await this.access.assertCritical(tx, actor);
+            const requestHash = sha(JSON.stringify(input));
+            const prior = await sql<{ request_hash: string; after_status: string; occurred_at: Date }>`
+              select request_hash,after_status,occurred_at from meal.account_mail_reconciliations
+              where idempotency_key=${input.idempotencyKey}::uuid`.execute(tx);
+            if (prior.rows[0]) {
+                if (prior.rows[0].request_hash !== requestHash)
+                    throw new HttpException('Idempotency key conflict', 409);
+                return {
+                    deliveryId: input.deliveryId,
+                    status: prior.rows[0].after_status,
+                    reconciledAt: prior.rows[0].occurred_at.toISOString(),
+                };
+            }
+            const locked = await sql<{
+                status: string;
+            }>`select status from meal.account_mail_deliveries where id=${input.deliveryId}::uuid for update`.execute(
+                tx,
+            );
+            if (!locked.rows[0]) throw new HttpException('Delivery not found', 404);
+            if (locked.rows[0].status !== 'unknown')
+                throw new HttpException('Only terminal unknown delivery can be reconciled', 409);
+            const status = input.decision === 'confirmed_accepted' ? 'accepted' : 'failed';
+            const now = new Date();
+            await sql`update meal.account_mail_deliveries set status=${status},provider_reference=case when ${status}='accepted' then ${`manual:${input.idempotencyKey}`} else provider_reference end,
+              last_error_code=case when ${status}='failed' then 'MANUALLY_CONFIRMED_FAILED' else null end,
+              accepted_at=case when ${status}='accepted' then ${now} else accepted_at end,completed_at=coalesce(completed_at,${now}),updated_at=${now},version=version+1
+              where id=${input.deliveryId}::uuid and status='unknown'`.execute(tx);
+            await sql`insert into meal.account_mail_reconciliations(id,delivery_id,decision,reason,idempotency_key,request_hash,before_status,after_status,actor_id,occurred_at)
+              values(${randomUUID()}::uuid,${input.deliveryId}::uuid,${input.decision},${input.reason},${input.idempotencyKey}::uuid,${requestHash},'unknown',${status},${actor.id}::uuid,${now})`.execute(
+                tx,
+            );
+            await tx
+                .insertInto('audit_events')
+                .values({
+                    id: randomUUID(),
+                    action: 'admin.account-mail.reconcile',
+                    target_type: 'account_mail_delivery',
+                    target_id: input.deliveryId,
+                    effective_at: now,
+                    recorded_at: now,
+                    reason: input.reason,
+                    before_redacted: { status: 'unknown' },
+                    after_redacted: { status, decision: input.decision },
+                    request_id: input.idempotencyKey,
+                    actor_id: actor.id,
+                    scope_id: null,
+                })
+                .execute();
+            return { deliveryId: input.deliveryId, status, reconciledAt: now.toISOString() };
         });
     }
 }

@@ -30,6 +30,7 @@ const proposal: ProductProposal = {
     idempotencyKey: user,
     name: 'Тестовый продукт',
     categoryId: user,
+    secondaryCategoryIds: [],
     unit: 'pack',
     brand: null,
     packageQuantity: '1',
@@ -175,6 +176,7 @@ function harness(
                                 id: user,
                                 name: 'Visible',
                                 categoryCode: 'CAT01',
+                                secondaryCategoryCodes: [],
                                 defaultUnit: 'g',
                                 status: 'approved',
                                 owned: false,
@@ -226,6 +228,21 @@ void test('SQL search binds actor in public-or-own predicate and own pending bar
     assert.match(query.sql, /own.author_id=/);
     assert.ok(query.parameters.includes(user));
     assert.equal(query.sql.includes('OR true --'), false);
+    await db.destroy();
+});
+void test('secondary categories are unique, differ from primary and participate in bound search', async () => {
+    assert.equal(productProposalSchema.safeParse({ ...proposal, secondaryCategoryIds: [user] }).success, false);
+    const secondary = '20000000-0000-4000-8000-000000000001';
+    assert.equal(
+        productProposalSchema.safeParse({ ...proposal, secondaryCategoryIds: [secondary, secondary] }).success,
+        false,
+    );
+    const { service, queries, db } = harness();
+    await service.list(user, productSearchSchema.parse({ category: 'cat04' }));
+    const query = queries.find((entry) => entry.sql.includes('meal.ingredient_categories'));
+    assert.ok(query);
+    assert.match(query.sql, /sc\.enabled/);
+    assert.ok(query.parameters.includes('cat04'));
     await db.destroy();
 });
 void test('invisible detail and replay never load private SKU content or perform writes', async () => {

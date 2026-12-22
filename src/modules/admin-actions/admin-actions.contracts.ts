@@ -6,6 +6,12 @@ export const preferenceChangeSchema = z.strictObject({
 export const notificationSettingsSchema = z.strictObject({
     preferences: z.strictObject({ browser: z.boolean(), mobilePush: z.boolean(), email: z.boolean() }),
     verifiedEmail: z.string().email().nullable(),
+    deliveryAvailable: z.strictObject({ browser: z.literal(true), mobilePush: z.boolean(), email: z.boolean() }),
+    deliveryReasons: z.strictObject({
+        browser: z.null(),
+        mobilePush: z.string().nullable(),
+        email: z.string().nullable(),
+    }),
 });
 export const supportReopenSchema = z.strictObject({
     version: z

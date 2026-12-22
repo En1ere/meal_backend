@@ -91,7 +91,19 @@ function Start-LocalDatabase {
         'start', '-D', $dataPath, '-l', $logPath,
         '-o', "-h 127.0.0.1 -p $port -c timezone=UTC -c log_timezone=UTC", '-w'
     )
-    & (Join-Path $ResolvedPgBin 'pg_ctl.exe') @arguments | Out-Null
+    # Piping pg_ctl to Out-Null leaves its detached postgres child holding the
+    # Windows PowerShell pipeline open. Start-Process waits for pg_ctl only.
+    $quotedArguments = $arguments | ForEach-Object {
+        if ($_ -match '[\s"]') { '"' + $_.Replace('"', '\"') + '"' } else { $_ }
+    }
+    $control = Start-Process -FilePath (Join-Path $ResolvedPgBin 'pg_ctl.exe') `
+        -ArgumentList ($quotedArguments -join ' ') -NoNewWindow -PassThru
+    # Start-Process -Wait follows the whole Windows process tree, including the
+    # intentionally detached database server. Wait for pg_ctl itself instead.
+    $control.WaitForExit()
+    # Windows PowerShell can expose an empty/stale ExitCode for Start-Process.
+    # Verify the actual cluster state instead of trusting that wrapper value.
+    & (Join-Path $ResolvedPgBin 'pg_ctl.exe') status '-D' $dataPath *> $null
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not start. Inspect .local/postgres/postgres.log.' }
     Write-Output "The local database is running at 127.0.0.1:$port."
 }
@@ -172,7 +184,7 @@ if ($Action -eq 'Create') {
             & (Join-Path $resolvedPgBin 'psql.exe') '-w' '-v' 'ON_ERROR_STOP=1' '-f' (Join-Path $backRoot 'database\reference-data.sql') | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'Could not insert reference data.' }
 
-            $roleSql = "CREATE ROLE meal_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS PASSWORD '$appPassword'; CREATE ROLE meal_mail_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS; CREATE ROLE meal_media_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE meal_planner_postgres TO meal_app; GRANT USAGE ON SCHEMA meal TO meal_app;"
+            $roleSql = "CREATE ROLE meal_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS PASSWORD '$appPassword'; CREATE ROLE meal_mail_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS; CREATE ROLE meal_notification_mail_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS; CREATE ROLE meal_media_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE meal_planner_postgres TO meal_app; GRANT USAGE ON SCHEMA meal TO meal_app;"
             & (Join-Path $resolvedPgBin 'psql.exe') '-w' '-v' 'ON_ERROR_STOP=1' '-c' $roleSql | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'Could not create least-privilege application roles.' }
             & (Join-Path $resolvedPgBin 'psql.exe') '-w' '-v' 'ON_ERROR_STOP=1' '-f' (Join-Path $backRoot 'database\application-grants.sql') | Out-Null
@@ -194,11 +206,11 @@ if ($Action -eq 'Create') {
         $env:PGUSER = 'meal_app'
         $env:PGPASSWORD = $appPassword
         $facts = & (Join-Path $resolvedPgBin 'psql.exe') '-w' '-tA' '-c' "select current_user,(select count(*) from meal.schema_migrations),(select count(*) from meal.units),(select count(*) from meal.billing_products);"
-        if ($LASTEXITCODE -ne 0 -or $facts.Trim() -ne 'meal_app|42|7|3') { throw 'Final database verification failed.' }
+        if ($LASTEXITCODE -ne 0 -or $facts.Trim() -ne 'meal_app|45|7|3') { throw 'Final database verification failed.' }
         Write-Output 'The local development database is ready. Its data persists between runs.'
     }
     catch {
-        Write-Error 'Creation stopped. Partial database files were preserved for diagnosis and were not deleted.'
+        Write-Error "Creation stopped: $($_.Exception.Message) Partial database files were preserved for diagnosis and were not deleted."
         throw
     }
     finally {
@@ -230,14 +242,14 @@ if ($Action -eq 'Status') {
         }
         try {
             $facts = & (Join-Path $resolvedPgBin 'psql.exe') '-w' '-tA' '-c' "select (select count(*) from meal.schema_migrations),(select name from meal.environment);"
-            if ($LASTEXITCODE -ne 0 -or $facts.Trim() -ne '42|development') { throw 'The database is running, but its schema is not ready.' }
+            if ($LASTEXITCODE -ne 0 -or $facts.Trim() -ne '45|development') { throw 'The database is running, but its schema is not ready.' }
         }
         finally {
             foreach ($name in @('PGHOST', 'PGHOSTADDR', 'PGPORT', 'PGUSER', 'PGDATABASE', 'PGPASSWORD')) {
                 Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
             }
         }
-        Write-Output "The local development database is running at 127.0.0.1:$port with 42 migrations applied."
+        Write-Output "The local development database is running at 127.0.0.1:$port with 45 migrations applied."
         exit 0
     }
     Write-Output 'The local database is stopped.'

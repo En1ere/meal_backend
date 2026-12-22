@@ -1,4 +1,4 @@
-// Generated from database/type-source-v1.json plus migrations 002/004/005/006/007/008/009/010/012/013/014/016/017/018/019/020/021/022/024/025/026/029/030/031/032/033/034/037/041 overlays.
+// Generated from database/type-source-v1.json plus migrations 002/004/005/006/007/008/009/010/012/013/014/016/017/018/019/020/021/022/024/025/026/029/030/031/032/033/034/037/041/043/044/045 overlays.
 import type { ColumnType, Generated } from 'kysely';
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 type Int64 = ColumnType<string, string | number | bigint, string | number | bigint>;
@@ -6,6 +6,19 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 type OptionalInsert<T> =
     T extends ColumnType<infer S, infer I, infer U> ? ColumnType<S, I | undefined, U> : Generated<T>;
 export interface DatabaseSchema {
+    recipe_tags: {
+        id: string;
+        code: string;
+        label: string;
+        description: string | null;
+        icon_metadata: JsonValue;
+        sort_order: OptionalInsert<number>;
+        enabled: OptionalInsert<boolean>;
+        published_release_id: string;
+        created_at: OptionalInsert<Timestamp>;
+        updated_at: OptionalInsert<Timestamp>;
+        version: OptionalInsert<Int64>;
+    };
     ai_operation_attempts: {
         id: string;
         operation_id: string;
@@ -87,6 +100,7 @@ export interface DatabaseSchema {
             | 'diary_photo'
             | 'support_attachment'
             | 'allergen_icon'
+            | 'governed_icon'
             | 'receipt_source'
             | 'inventory_source'
             | 'export_file'
@@ -116,6 +130,9 @@ export interface DatabaseSchema {
         avatar_user_id: string | null;
         target_slot: string | null;
         target_position: number | null;
+        staff_context: OptionalInsert<boolean>;
+        governed_resource_type: 'allergen' | 'category' | 'tag' | 'achievement' | null;
+        governed_resource_key: string | null;
     };
     media_asset_bindings: {
         asset_id: string;
@@ -123,6 +140,7 @@ export interface DatabaseSchema {
             | 'diary_photo'
             | 'support_attachment'
             | 'allergen_icon'
+            | 'governed_icon'
             | 'receipt_source'
             | 'inventory_source'
             | 'export_file'
@@ -180,6 +198,13 @@ export interface DatabaseSchema {
         completed_at: Timestamp | null;
         created_at: OptionalInsert<Timestamp>;
         updated_at: OptionalInsert<Timestamp>;
+        version: OptionalInsert<Int64>;
+    };
+    media_worker_heartbeats: {
+        worker_kind: 'image_cdr' | 'malware_scanner';
+        owner_id: string;
+        state: 'ok' | 'degraded';
+        observed_at: Timestamp;
         version: OptionalInsert<Int64>;
     };
     media_variant_bindings: {
@@ -264,6 +289,88 @@ export interface DatabaseSchema {
         started_at: Timestamp;
         finished_at: Timestamp;
         created_at: OptionalInsert<Timestamp>;
+    };
+    mail_worker_heartbeats: {
+        worker_kind: 'account_mail' | 'notification_email';
+        owner_id: string;
+        state: 'ok' | 'degraded';
+        observed_at: Timestamp;
+        last_cycle_at: Timestamp;
+        last_accepted_at: Timestamp | null;
+        processed_count: OptionalInsert<Int64>;
+        failed_count: OptionalInsert<Int64>;
+        version: OptionalInsert<Int64>;
+    };
+    account_mail_reconciliations: {
+        id: string;
+        delivery_id: string;
+        decision: 'confirmed_accepted' | 'confirmed_failed';
+        reason: string;
+        idempotency_key: string;
+        request_hash: string;
+        before_status: 'unknown';
+        after_status: 'accepted' | 'failed';
+        actor_id: string;
+        occurred_at: OptionalInsert<Timestamp>;
+    };
+    notification_email_jobs: {
+        id: string;
+        dedup_key: string;
+        user_id: string;
+        notification_id: string | null;
+        announcement_id: string | null;
+        recipient: string;
+        category: string;
+        priority: 'critical' | 'important' | 'informational' | 'marketing';
+        template_id: 'notification' | 'admin-news';
+        template_version: number;
+        template_variables: JsonValue;
+        is_test: OptionalInsert<boolean>;
+        state: OptionalInsert<
+            | 'queued'
+            | 'processing'
+            | 'deferred'
+            | 'accepted'
+            | 'unknown'
+            | 'failed'
+            | 'skipped'
+            | 'delivered'
+            | 'bounced'
+            | 'complained'
+        >;
+        attempt_count: OptionalInsert<number>;
+        next_attempt_at: OptionalInsert<Timestamp>;
+        lease_owner: string | null;
+        lease_token: string | null;
+        lease_until: Timestamp | null;
+        message_id: string;
+        provider_reference: string | null;
+        last_error_code: string | null;
+        accepted_at: Timestamp | null;
+        completed_at: Timestamp | null;
+        created_at: OptionalInsert<Timestamp>;
+        updated_at: OptionalInsert<Timestamp>;
+        version: OptionalInsert<Int64>;
+    };
+    notification_email_attempts: {
+        id: string;
+        job_id: string;
+        attempt: number;
+        outcome: 'accepted' | 'deferred' | 'unknown' | 'failed' | 'skipped';
+        error_code: string | null;
+        provider_reference: string | null;
+        started_at: Timestamp;
+        finished_at: Timestamp;
+    };
+    notification_email_webhook_events: {
+        id: string;
+        provider: string;
+        provider_event_id: string;
+        job_id: string;
+        event_type: 'delivered' | 'bounced' | 'complained' | 'failed';
+        reason_code: string | null;
+        occurred_at: Timestamp;
+        received_at: OptionalInsert<Timestamp>;
     };
     acceptance_test_runs: {
         id: string;
@@ -1167,6 +1274,12 @@ export interface DatabaseSchema {
         version: OptionalInsert<Int64>;
     };
     categories: {
+        description: OptionalInsert<string | null>;
+        icon_metadata: OptionalInsert<JsonValue | null>;
+        sort_order: OptionalInsert<number>;
+        enabled: OptionalInsert<boolean>;
+        published_release_id: OptionalInsert<string | null>;
+        updated_at: OptionalInsert<Timestamp>;
         id: string;
         code: string;
         name: string;
@@ -2526,6 +2639,10 @@ export interface DatabaseSchema {
         version: OptionalInsert<Int64>;
     };
     media_links: {
+        moderation_state: OptionalInsert<'visible' | 'hidden'>;
+        moderation_reason: string | null;
+        moderated_at: Timestamp | null;
+        moderated_by: string | null;
         id: string;
         position: number;
         slot: string;

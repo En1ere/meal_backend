@@ -1,6 +1,7 @@
 import {
     BadRequestException,
     ConflictException,
+    Inject,
     Injectable,
     NotFoundException,
     ServiceUnavailableException,
@@ -10,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { Transaction } from 'kysely';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
+import { APP_CONFIG, type AppConfig } from '../../shared/config/app-config.js';
 import type { Principal } from '../auth/auth.service.js';
 import {
     notificationCenterSchema,
@@ -59,7 +61,10 @@ const destination = (value: NotificationCategory) =>
 
 @Injectable()
 export class NotificationCenterService {
-    constructor(private readonly database: DatabaseService) {}
+    constructor(
+        private readonly database: DatabaseService,
+        @Inject(APP_CONFIG) private readonly config: AppConfig,
+    ) {}
 
     private async db() {
         if (!this.database.db || !(await this.database.ready())) throw new ServiceUnavailableException();
@@ -83,7 +88,7 @@ export class NotificationCenterService {
     }
 
     private async snapshot(db: NonNullable<DatabaseService['db']> | Tx, actorId: string) {
-        const [user, saved, rows] = await Promise.all([
+        const [user, saved, rows, heartbeat] = await Promise.all([
             db
                 .selectFrom('users')
                 .select(['email_normalized', 'email_verified_at'])
@@ -102,16 +107,35 @@ export class NotificationCenterService {
                 .orderBy('created_at', 'desc')
                 .limit(100)
                 .execute(),
+            db
+                .selectFrom('mail_worker_heartbeats')
+                .select(['state', 'observed_at'])
+                .where('worker_kind', '=', 'notification_email')
+                .executeTakeFirst(),
         ]);
         if (!user) throw new NotFoundException();
         const settings = saved
             ? notificationCenterUpdateSchema.shape.settings.parse(saved.settings)
             : defaultAdminNotificationSettings();
+        const workerReady =
+            heartbeat?.state === 'ok' && Date.now() - new Date(heartbeat.observed_at).getTime() < 90_000;
+        const emailAvailable = this.config.NOTIFICATION_EMAIL_ENABLED && workerReady;
+        const mobilePushAvailable = this.config.WEB_PUSH_ENABLED;
         return notificationCenterSchema.parse({
             version: Number(saved?.version ?? 1),
             settings,
             verifiedEmail: user.email_verified_at ? user.email_normalized : null,
-            deliveryConnected: false,
+            deliveryConnected: emailAvailable,
+            deliveryAvailable: { browser: true, mobilePush: mobilePushAvailable, email: emailAvailable },
+            deliveryReasons: {
+                browser: null,
+                mobilePush: mobilePushAvailable ? null : 'web_push_not_configured',
+                email: !this.config.NOTIFICATION_EMAIL_ENABLED
+                    ? 'notification_email_not_configured'
+                    : emailAvailable
+                      ? null
+                      : 'notification_email_worker_unavailable',
+            },
             items: rows.map((row) => {
                 const payload = object(row.payload_minimized);
                 const itemCategory = category(row.category);

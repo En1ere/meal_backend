@@ -1,6 +1,7 @@
 import {
     BadRequestException,
     ConflictException,
+    Inject,
     Injectable,
     NotFoundException,
     ServiceUnavailableException,
@@ -11,6 +12,7 @@ import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
+import { APP_CONFIG, type AppConfig } from '../../shared/config/app-config.js';
 import type { Principal } from '../auth/auth.service.js';
 import { supportCommandResultSchema, type PreferenceChange, type SupportCommand } from './admin-actions.contracts.js';
 type Tx = Transaction<DatabaseSchema>;
@@ -21,7 +23,10 @@ export function supportTransition(status: string, kind: 'reply' | 'reopen') {
 }
 @Injectable()
 export class AdminActionsService {
-    constructor(private readonly database: DatabaseService) {}
+    constructor(
+        private readonly database: DatabaseService,
+        @Inject(APP_CONFIG) private readonly config: AppConfig,
+    ) {}
     private async run<T>(
         actor: Principal,
         action: string,
@@ -141,7 +146,33 @@ export class AdminActionsService {
                     if (row.channel === 'browser' || row.channel === 'email') preferences[row.channel] = row.enabled;
                     if (row.channel === 'mobile_push') preferences.mobilePush = row.enabled;
                 }
-                return { preferences, verifiedEmail: user.email_verified_at ? user.email_normalized : null };
+                const heartbeat = await tx
+                    .selectFrom('mail_worker_heartbeats')
+                    .select(['state', 'observed_at'])
+                    .where('worker_kind', '=', 'notification_email')
+                    .executeTakeFirst();
+                const workerReady =
+                    heartbeat?.state === 'ok' && Date.now() - new Date(heartbeat.observed_at).getTime() < 90_000;
+                const emailAvailable = this.config.NOTIFICATION_EMAIL_ENABLED && workerReady;
+                const mobilePushAvailable = this.config.WEB_PUSH_ENABLED;
+                return {
+                    preferences,
+                    verifiedEmail: user.email_verified_at ? user.email_normalized : null,
+                    deliveryAvailable: {
+                        browser: true as const,
+                        mobilePush: mobilePushAvailable,
+                        email: emailAvailable,
+                    },
+                    deliveryReasons: {
+                        browser: null,
+                        mobilePush: mobilePushAvailable ? null : 'web_push_not_configured',
+                        email: !this.config.NOTIFICATION_EMAIL_ENABLED
+                            ? 'notification_email_not_configured'
+                            : emailAvailable
+                              ? null
+                              : 'notification_email_worker_unavailable',
+                    },
+                };
             },
         );
     }

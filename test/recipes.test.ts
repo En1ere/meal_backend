@@ -133,6 +133,8 @@ void test('safe images and strict queries never accept executable URLs or privat
     assert.equal(publicRecipeImage('/assets/food160.png'), '/assets/food160.png');
     assert.equal(publicRecipeImage('https://example.test/a.png'), 'https://example.test/a.png');
     assert.equal(recipesQuerySchema.safeParse({ scope: 'family', tab: 'inventory' }).success, true);
+    assert.equal(recipesQuerySchema.safeParse({ tag: 'quick-meal' }).success, true);
+    assert.equal(recipesQuerySchema.safeParse({ tag: '' }).success, false);
     assert.equal(recipesQuerySchema.safeParse({ scope: 'foreign' }).success, false);
     assert.equal(recipePersonalQuerySchema.safeParse({ servings: 0 }).success, false);
 });
@@ -272,6 +274,18 @@ void test('inventory sort is applied before pagination without excluding low pre
         const stocks = queries.find((q) => q.sql.startsWith('select coalesce(b.ingredient_id'));
         assert.ok(stocks);
         assert.match(stocks.sql, /b.archived_at is null/);
+    } finally {
+        await db.destroy();
+    }
+});
+void test('recipe tag query uses an exact bound array filter without changing stored legacy tags', async () => {
+    const { service, queries, db } = harness();
+    try {
+        await service.list(recipesQuerySchema.parse({ tag: 'quick-meal' }));
+        const query = queries.find((item) => item.sql.startsWith('with published'));
+        assert.ok(query);
+        assert.match(query.sql, /=any\(p\.tags\)/);
+        assert.ok(query.parameters.includes('quick-meal'));
     } finally {
         await db.destroy();
     }

@@ -1,6 +1,6 @@
 {
     "schemaVersion": 1,
-    "catalogVersion": "2026-11-20.391501da2726",
+    "catalogVersion": "2026-11-20.4e4e1dc54ac9",
     "publishedOn": "2026-11-20",
     "groups": [
         {
@@ -102,7 +102,7 @@
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_backend/docs/DATABASE_TESTING.md",
             "sourceAnchor": "4-миграции",
-            "sourceChecksum": "c3c60343d72ad0a05c27de48d6b6cfa5790cfc2e5983760cb1dd395561df8880"
+            "sourceChecksum": "11dc05ce206c9a8d9b3198116a345f1da569a61a0d873bda007f2c2e37648e8a"
         },
         {
             "id": "database.structural-integrity",
@@ -1116,7 +1116,7 @@
                 "Имитируйте недоступность источника: реестр показывает partial и список источников, но не подменяет их локальными значениями. Initial error предлагает retry, пустая вкладка объясняет отсутствие параметров.",
                 "Проверьте четыре темы, клавиатуру и 390×844: строки становятся подписанными парами, панель идёт после таблицы, status не зависит только от цвета.",
                 "Во вкладке Recovery-доступа откройте единственную строку. Должны быть видны путь password file, путь repository, права root:root 0600, root SSH-команда, рекомендация encrypted secure note и безопасная последовательность ротации. Сам password, его hash/fingerprint и кнопка reveal/copy-secret отсутствуют; состояние остаётся «Частично», пока независимая копия владельца не подтверждается отдельным механизмом.",
-                "Выполните production-сборку и npm run test:performance:budget с QA_OUTPUT_DIR внутри разрешённого временного каталога. Ожидается: не более 20 JS chunks, 500 КБ raw/100 КБ gzip на крупнейший chunk и 1,1 МБ raw/240 КБ gzip суммарно; server-only маркеры в браузерный код не попадают.",
+                "Выполните production-сборку и npm run test:performance:budget с QA_OUTPUT_DIR внутри разрешённого временного каталога. Ожидается: не более 22 JS chunks (включая отдельный служебный runtime Vite/Rolldown), 500 КБ raw/100 КБ gzip на крупнейший chunk и 1,1 МБ raw/240 КБ gzip суммарно; server-only маркеры в браузерный код не попадают.",
                 "В DevTools Performance запишите переходы по всем разделам через боковую навигацию. Ожидается: оболочка не размонтируется целиком, длинные задачи не повторяются на каждом переходе, таблицы и фильтры не вызывают циклических запросов.",
                 "В течение 30 минут повторяйте overview → queue → detail → back, переключая светлую/тёмную тему и desktop/mobile viewport. Снимите heap/DOM/listener baseline после прогрева и после forced GC. Ожидается: документы не накапливаются, heap возвращается к ограниченному плато, число listeners не растёт линейно с переходами.",
                 "Откройте/закройте MFA, critical confirmation, release autosave и support-вложения не менее 20 раз. Ожидается: интервалы, debounce-таймеры, BroadcastChannel, object URL и media metadata handlers освобождаются; после ухода со страницы фоновые mutations не продолжаются.",
@@ -1125,7 +1125,7 @@
             "expectedResult": "Ожидается: изменение проходит только Изменить → Предпросмотр → Critical confirmation → Подтвердить, точный повтор идемпотентен, а read-only строки не создают ложного впечатления редактируемого секрета или env.",
             "sourceFile": "meal_admin/ADMIN_TESTING.md",
             "sourceAnchor": "15-производительность-рендеринг-и-утечки",
-            "sourceChecksum": "c1d1a5957c2be7858e9d46cdeef1b1f0b9962adc9d422bc7572053445de46140"
+            "sourceChecksum": "736880c42f74604442b79c38616b1b8903898b056724c37d4a8fe375482d043e"
         },
         {
             "id": "admin.cross-service",
@@ -1620,7 +1620,7 @@
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_frontend/FRONTEND_TESTING.md",
             "sourceAnchor": "25-финальная-визуальная-матрица",
-            "sourceChecksum": "2247dd08e72425678161fc940c9ce6b5ccc5c5a53f8acf4eac1dd8d6ac5debb4"
+            "sourceChecksum": "36c3eb8ce05676becac4f604a3070d46bfa44755ec34c418866d93d1851c9c3b"
         },
         {
             "id": "frontend.performance",
@@ -1630,16 +1630,16 @@
             "title": "Производительность, рендеринг и утечки",
             "steps": [
                 "Запустите полный mock E2E командой npm run test:e2e:front с QA_OUTPUT_DIR внутри разрешённого временного каталога. Runner обязан давать свежий Next-процесс каждому browser-проекту, route-heavy кейсы выполнять пакетами не более четырёх логических сценариев, а каждый chunk полной route matrix — в отдельном процессе; рост памяти единого dev compiler graph не считается клиентской утечкой, но каждый пакет должен завершаться освобождением процесса.",
-                "Выполните npm run test:e2e:front:production: /dev/mailbox и /dev/ui возвращают 404 на desktop/mobile. Затем npm run test:performance:budget. Gate обязан подтвердить: не более 196 JS-файлов и 170 уникальных SHA-256 payloads; 900 КБ raw/140 КБ gzip на крупнейший файл; 3,8 МБ raw/1 МБ gzip суммарно; не более 28 JS requests и 390 000 gzip bytes для любого app page; server-only маркеры отсутствуют. Per-route расчёт должен охватывать все page paths из Next app-paths-manifest и использовать union build-manifest.rootMainFiles с chunk paths соответствующего client-reference manifest. Baseline после route-group консолидации: 192/166 файлов, максимум 26 requests и 374 521 gzip bytes; thresholds дают небольшой headroom и не заменяют byte caps.",
+                "Выполните npm run test:e2e:front:production: /dev/mailbox и /dev/ui возвращают 404 на mobile, tablet, desktop и wide. Эта команда является production smoke для отсутствия development-only routes, а не заменой полного mock E2E или real-backend integration. Затем npm run test:performance:budget. Gate обязан подтвердить: не более 196 JS-файлов и 170 уникальных SHA-256 payloads; 900 КБ raw/140 КБ gzip на крупнейший файл; 3,8 МБ raw/1 МБ gzip суммарно; не более 28 JS requests и 390 000 gzip bytes для любого app page; server-only маркеры отсутствуют. Per-route расчёт должен охватывать все page paths из Next app-paths-manifest и использовать union build-manifest.rootMainFiles с chunk paths соответствующего client-reference manifest. Baseline после route-group консолидации: 192/166 файлов, максимум 26 requests и 374 521 gzip bytes; thresholds дают небольшой headroom и не заменяют byte caps.",
                 "В production build на Slow 4G + 4× CPU измерьте /about, /pricing и auth: p75 LCP ≤2,5 с, FCP ≤2 с, CLS ≤0,1, DCL ≤2,5 с. Ошибки ресурсов, console/page errors и повторные бесконечные запросы недопустимы.",
-                "После UI-login выполните не менее 24 переходов home ↔ inventory и отдельный 30-минутный цикл home/inventory/plan на desktop/mobile. После прогрева и forced GC сравните JS heap, DOM nodes, documents и listeners. Допустимо ограниченное плато; линейный рост, удержанные documents и рост listeners на каждый переход — FAIL.",
+                "После UI-login выполните не менее 24 переходов home ↔ inventory и отдельный 30-минутный цикл home/inventory/plan на mobile, tablet, desktop и wide. После прогрева и forced GC сравните JS heap, DOM nodes, documents и listeners. Допустимо ограниченное плато; линейный рост, удержанные documents и рост listeners на каждый переход — FAIL.",
                 "Не менее 20 раз откройте/закройте cooking timer, notifications, offline status, auth/MFA, import/scan и exports. Ожидается: интервалы, timeout, BroadcastChannel, worker, object URL, service-worker и window/document listeners освобождаются или остаются единственным глобальным обработчиком по контракту.",
                 "В React DevTools Profiler проверьте ввод в search/editor/chat и смену темы. Ожидается: ввод перерисовывает затронутую ветку, а не все 117 маршрутов; тема меняет токены без дублирования запросов; тяжёлые OCR/XLSX/barcode модули загружаются только на import/scan routes."
             ],
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_frontend/FRONTEND_TESTING.md",
             "sourceAnchor": "26-производительность-рендеринг-и-утечки",
-            "sourceChecksum": "59f334161085633a34f71c078041ea131593c75981aa26385dc409f0f482dfaa"
+            "sourceChecksum": "d1c07d6725d65b7206a3e0111c9d8cf5af84be35a8714e907ffdeb0ef3d05dce"
         },
         {
             "id": "frontend.recipe-revisions",
@@ -1656,13 +1656,13 @@
                 "Выполните hide и unpublish. После обязательного readback publication=null, публичная ссылка исчезает, прямой публичный URL не раскрывает скрытую редакцию.",
                 "Архивируйте опубликованный рецепт и восстановите его. Архивирование закрывает публикацию; восстановление возвращает рецепт только в workspace и не публикует автоматически.",
                 "Для submit проверьте 409/412: клиент перечитывает workspace до следующей попытки. Для 503/timeout сохраняется тот же idempotency key и предлагается точный retry без двойного эффекта.",
-                "Повторите основной сценарий на desktop и mobile во всех четырёх темах. Focus, alert/status, контраст и отсутствие случайных цветов обязательны.",
+                "Повторите основной сценарий на mobile, tablet, desktop и wide во всех четырёх темах. Focus, alert/status, контраст и отсутствие случайных цветов обязательны.",
                 "Во время совместимого rollout старый ответ без обеих осей безопасно отображается без выдуманной причины/даты публикации. Ответ только с одной осью или смешанный список старых/новых элементов завершается fail-closed error; старый offline snapshot мигрирует тем же правилом без изменения сетевой capability."
             ],
             "expectedResult": "Все перечисленные проверки завершены с ожидаемым результатом; отклонения зафиксированы в комментарии.",
             "sourceFile": "meal_frontend/FRONTEND_TESTING.md",
             "sourceAnchor": "27-revision-aware-рецепты-сквозной-тест",
-            "sourceChecksum": "5068f0305f7f229d185e44db51dee628b0424ddc16e187026d194ba9077c0cd8"
+            "sourceChecksum": "29cc98e254a235f0dc615a58c065dce0a08989e3712a5cde3d4433c616e86c78"
         },
         {
             "id": "frontend.completion",

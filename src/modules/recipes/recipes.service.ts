@@ -10,6 +10,7 @@ import {
     recipeIngredientSchema,
     recipeNutritionSchema,
     recipeBookmarkSchema,
+    recipeTagReferencesSchema,
     type RecipeSummary,
     type RecipeIngredient,
     type RecipesQuery,
@@ -76,6 +77,19 @@ export class RecipesService {
         if (!result.rows[0]) throw new HttpException('Рецепт не опубликован', 404);
         return result.rows[0];
     }
+    tags() {
+        return this.run(undefined, false, async (tx) => {
+            const rows = await sql<{
+                code: string;
+                label: string;
+                description: string | null;
+                icon: unknown;
+                sortOrder: number;
+            }>`select code,label,description,icon_metadata icon,sort_order as "sortOrder"
+               from meal.recipe_tags where enabled order by sort_order,label,id limit 1000`.execute(tx);
+            return recipeTagReferencesSchema.parse({ items: rows.rows });
+        });
+    }
     private async ingredients(tx: Tx, revisions: string[]): Promise<Array<RecipeIngredient & { revisionId: string }>> {
         if (!revisions.length) return [];
         const rows = await sql<
@@ -125,7 +139,9 @@ export class RecipesService {
                 query.tab === 'inventory'
                     ? sql`case when ${required}=0 then 1 else ${present}::numeric/${required} end desc,p.published_at desc,p.id`
                     : sql`p.published_at desc,p.id`;
-            const filter = sql`position(lower(${query.q}) in lower(p.title||' '||coalesce(p.description,'')))>0 and (${query.category ?? null}::text is null or p.category=${query.category ?? null})`;
+            const filter = sql`position(lower(${query.q}) in lower(p.title||' '||coalesce(p.description,'')))>0
+              and (${query.category ?? null}::text is null or p.category=${query.category ?? null})
+              and (${query.tag ?? null}::text is null or ${query.tag ?? null}=any(p.tags))`;
             const rows = await sql<
                 Record<string, unknown>
             >`${published} select ${summarySql} from published p where ${filter} order by ${order} limit ${query.limit} offset ${(query.page - 1) * query.limit}`.execute(

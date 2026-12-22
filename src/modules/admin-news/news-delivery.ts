@@ -87,3 +87,25 @@ export async function deliverNewsInApp(
     }
     return inserted;
 }
+
+export async function enqueueNewsEmail(
+    tx: Transaction<DatabaseSchema>,
+    announcementId: string,
+    revisionKey: string,
+    content: NewsContent,
+    userIds: readonly string[],
+    isTest = false,
+) {
+    if (!content.channels.includes('email') || userIds.length === 0) return 0;
+    const result =
+        await sql`insert into meal.notification_email_jobs(id,dedup_key,user_id,announcement_id,recipient,category,priority,
+      template_id,template_version,template_variables,is_test,message_id)
+      select gen_random_uuid(),'news:'||${announcementId}||':'||${revisionKey}||':'||u.id,u.id,${announcementId}::uuid,u.email_normalized,'news',
+        ${content.category === 'marketing' ? 'marketing' : 'informational'},'admin-news',1,
+        jsonb_build_object('title',${content.title},'newsId',${announcementId}),${isTest},
+        '<news-'||${announcementId}||'-'||md5(${revisionKey}||u.id::text)||'@meal.local>'
+      from meal.users u join meal.notification_preferences p on p.user_id=u.id and p.category='news' and p.channel='email' and p.enabled
+      where u.id=any(${userIds}::uuid[]) and u.status='active' and u.archived_at is null and u.email_verified_at is not null
+      on conflict(dedup_key) do nothing`.execute(tx);
+    return Number(result.numAffectedRows ?? 0);
+}

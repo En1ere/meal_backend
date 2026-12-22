@@ -100,10 +100,9 @@ export const allergenIconMutationSchema = z.strictObject({
     idempotencyKey: z.uuid(),
 });
 export const allergenIconUploadSchema = z.strictObject({
-    name: z.string().trim().min(1).max(255),
-    mime: z.enum(['image/svg+xml', 'image/png', 'image/webp']),
-    size: z.number().int().min(1).max(1048576),
-    checksumSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    action: z.literal('upload'),
+    assetId: z.uuid(),
+    fallbackKey: z.string().trim().min(1).max(80),
     altText: z.string().trim().min(1).max(160),
     expectedVersion: z.number().int().positive(),
     idempotencyKey: z.uuid(),

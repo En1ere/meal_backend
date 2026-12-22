@@ -4,7 +4,10 @@ param(
     [int]$Iterations = 3,
     [string]$PgBin = '',
     [string]$PrivateRoot = '',
-    [string]$EvidenceRoot = ''
+    [string]$EvidenceRoot = '',
+    [switch]$SkipBuild,
+    [switch]$PrivateRootAclProtected,
+    [switch]$SkipRuntimeAcl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +21,13 @@ $prettier = Join-Path $backRoot 'node_modules\.bin\prettier.cmd'
 if (-not $EvidenceRoot) { $EvidenceRoot = Join-Path $qaRoot 'postgres-acceptance\iterations' }
 $EvidenceRoot = [IO.Path]::GetFullPath($EvidenceRoot)
 $port = 54329
+
+if ($PrivateRootAclProtected -and $SkipRuntimeAcl) {
+    throw 'PrivateRootAclProtected and SkipRuntimeAcl are mutually exclusive.'
+}
+if ($PrivateRootAclProtected -and -not (Get-Acl -LiteralPath $privateRoot).AreAccessRulesProtected) {
+    throw 'PrivateRootAclProtected requires an existing private root with ACL inheritance disabled.'
+}
 
 if (-not $runtimeRoot.StartsWith($privateRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Refusing a runtime path outside the dedicated private directory.'
@@ -49,7 +59,7 @@ function New-HexSecret {
 
 function Remove-AcceptanceRuntime {
     param([string]$DataPath)
-    if (Test-Path -LiteralPath $DataPath) {
+    if (Test-Path -LiteralPath (Join-Path $DataPath 'postmaster.pid')) {
         & (Join-Path $PgBin 'pg_ctl.exe') stop '-D' $DataPath '-m' fast '-w' 2>$null | Out-Null
     }
     if (Test-Path -LiteralPath $runtimeRoot) {
@@ -70,8 +80,10 @@ if (Test-Path -LiteralPath $runtimeRoot) {
 
 Push-Location $backRoot
 try {
-    & npm.cmd run build
-    if ($LASTEXITCODE -ne 0) { throw 'Backend build failed.' }
+    if (-not $SkipBuild) {
+        & npm.cmd run build
+        if ($LASTEXITCODE -ne 0) { throw 'Backend build failed.' }
+    }
     New-Item -ItemType Directory -Path $EvidenceRoot -Force | Out-Null
     $sourceVersion = (Get-Content -LiteralPath (Join-Path $backRoot 'package.json') -Raw | ConvertFrom-Json).version
     $postgresVersion = (& (Join-Path $PgBin 'psql.exe') --version).Trim()
@@ -85,9 +97,11 @@ try {
         $appPassword = New-HexSecret
         try {
             New-Item -ItemType Directory -Path $runtimeRoot -Force | Out-Null
-            $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-            & icacls.exe $runtimeRoot '/inheritance:r' '/grant:r' "${identity}:(OI)(CI)F" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "Iteration ${iteration}: private runtime ACL failed." }
+            if (-not $PrivateRootAclProtected -and -not $SkipRuntimeAcl) {
+                $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+                & icacls.exe $runtimeRoot '/inheritance:r' '/grant:r' "${identity}:(OI)(CI)F" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "Iteration ${iteration}: private runtime ACL failed." }
+            }
             [IO.File]::WriteAllText($passwordPath, $ownerPassword, [Text.UTF8Encoding]::new($false))
 
             & (Join-Path $PgBin 'initdb.exe') '-D' $dataPath '-U' 'meal_owner' '--encoding=UTF8' '--locale=C' '--auth=scram-sha-256' "--pwfile=$passwordPath" | Out-Null
@@ -121,7 +135,7 @@ try {
             & (Join-Path $PgBin 'psql.exe') '-w' '-v' 'ON_ERROR_STOP=1' '-c' $billingFixtures | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Iteration ${iteration}: billing fixture creation failed." }
 
-            $createRole = "CREATE ROLE meal_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '$appPassword'; CREATE ROLE meal_mail_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; CREATE ROLE meal_media_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE meal_planner_postgres TO meal_app; GRANT USAGE ON SCHEMA meal TO meal_app;"
+            $createRole = "CREATE ROLE meal_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '$appPassword'; CREATE ROLE meal_mail_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; CREATE ROLE meal_notification_mail_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; CREATE ROLE meal_media_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE meal_planner_postgres TO meal_app; GRANT USAGE ON SCHEMA meal TO meal_app;"
             & (Join-Path $PgBin 'psql.exe') '-w' '-v' 'ON_ERROR_STOP=1' '-c' $createRole | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Iteration ${iteration}: application role creation failed." }
             & (Join-Path $PgBin 'psql.exe') '-w' '-v' 'ON_ERROR_STOP=1' '-f' (Join-Path $backRoot 'database\application-grants.sql') | Out-Null

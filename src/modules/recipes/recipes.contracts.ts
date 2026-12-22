@@ -100,10 +100,23 @@ export const recipePersonalSchema = z.object({
 });
 export const recipeBookmarkSchema = z.object({ bookmarked: z.boolean(), idempotencyKey: z.uuid() }).strict();
 export const recipeBookmarkResultSchema = z.object({ recipeId: z.uuid(), bookmarked: z.boolean() });
+export const recipeTagReferenceSchema = z.strictObject({
+    code: z.string(),
+    label: z.string(),
+    description: z.string().nullable(),
+    icon: z.strictObject({
+        assetId: z.uuid().nullable(),
+        fallbackKey: z.string(),
+        alt: z.string(),
+    }),
+    sortOrder: z.number().int().nonnegative(),
+});
+export const recipeTagReferencesSchema = z.strictObject({ items: z.array(recipeTagReferenceSchema) });
 export const recipesQuerySchema = z
     .object({
         q: z.string().trim().max(200).default(''),
         category: z.string().trim().max(100).optional(),
+        tag: z.string().trim().min(1).max(50).optional(),
         tab: z.enum(['for-you', 'inventory', 'new']).default('for-you'),
         scope: z.enum(['private', 'family']).default('private'),
         page: z.coerce.number().int().min(1).max(10000).default(1),

@@ -30,6 +30,17 @@ export const webPushPolicyExecuteSchema = webPushPolicyInputSchema
     })
     .strict();
 export type WebPushPolicyInput = z.infer<typeof webPushPolicyInputSchema>;
+export const accountMailReconciliationSchema = z.strictObject({
+    deliveryId: z.uuid(),
+    decision: z.enum(['confirmed_accepted', 'confirmed_failed']),
+    reason: z.string().trim().min(1).max(500),
+    idempotencyKey: z.uuid(),
+});
+export const accountMailReconciliationResultSchema = z.strictObject({
+    deliveryId: z.uuid(),
+    status: z.enum(['accepted', 'failed']),
+    reconciledAt: z.iso.datetime(),
+});
 const policyOutput = z.strictObject({
     quietHours: z.strictObject({ start: clock, end: clock }),
     ttlSeconds: webPushPolicyInputSchema.shape.ttlSeconds,

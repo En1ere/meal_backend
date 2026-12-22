@@ -153,6 +153,7 @@ export class AdminBillingService {
     }
 
     private async project(db: Db, target: Target) {
+        const refundProvider = this.payments.refundStatus();
         const periods = target.subscriptionId
             ? await sql<{
                   id: string;
@@ -233,12 +234,23 @@ export class AdminBillingService {
                       packageRemaining: paymentPeriod ? null : 0,
                   }
                 : null,
+            refundCapability: {
+                available: refundProvider.configured && refundProvider.provider !== null,
+                provider: refundProvider.provider,
+                reason:
+                    refundProvider.configured && refundProvider.provider !== null
+                        ? null
+                        : 'refund_provider_not_configured',
+            },
             history: history.rows.map((entry) => ({
                 action: entry.kind,
                 reason: entry.reason,
                 at: entry.at.toISOString(),
             })),
-            notice: 'Периоды и квота читаются из PostgreSQL. Реальный возврат денег и доставка семейных уведомлений недоступны до подключения провайдеров.',
+            notice:
+                refundProvider.configured && refundProvider.provider
+                    ? 'Периоды, квота и состояние возврата читаются из PostgreSQL. Итог операции подтверждается провайдером и серверным readback.'
+                    : 'Периоды и квота читаются из PostgreSQL. Возврат денег недоступен до подключения платёжного провайдера.',
         });
     }
 

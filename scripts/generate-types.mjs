@@ -3,12 +3,17 @@ import fs from 'node:fs';
 import { format } from 'prettier';
 const root = new URL('../', import.meta.url);
 const tables = JSON.parse(fs.readFileSync(new URL('database/type-source-v1.json', root), 'utf8'));
-let source = `// Generated from database/type-source-v1.json plus migrations 002/004/005/006/007/008/009/010/012/013/014/016/017/018/019/020/021/022/024/025/026/029/030/031/032/033/034/037/041 overlays.\nimport type { ColumnType, Generated } from 'kysely';
+let source = `// Generated from database/type-source-v1.json plus migrations 002/004/005/006/007/008/009/010/012/013/014/016/017/018/019/020/021/022/024/025/026/029/030/031/032/033/034/037/041/043/044/045 overlays.\nimport type { ColumnType, Generated } from 'kysely';
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 type Int64 = ColumnType<string, string | number | bigint, string | number | bigint>;
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 type OptionalInsert<T> = T extends ColumnType<infer S, infer I, infer U> ? ColumnType<S, I | undefined, U> : Generated<T>;
 export interface DatabaseSchema {
+    recipe_tags: {
+        id: string; code: string; label: string; description: string | null; icon_metadata: JsonValue;
+        sort_order: OptionalInsert<number>; enabled: OptionalInsert<boolean>; published_release_id: string;
+        created_at: OptionalInsert<Timestamp>; updated_at: OptionalInsert<Timestamp>; version: OptionalInsert<Int64>;
+    };
     ai_operation_attempts: {
         id: string; operation_id: string; attempt_no: number;
         state: 'prepared' | 'submitted' | 'polling' | 'succeeded' | 'failed' | 'unknown' | 'reconciled';
@@ -44,7 +49,7 @@ export interface DatabaseSchema {
     };
     media_upload_reservations: {
         asset_id: string; uploader_id: string;
-        purpose: 'diary_photo' | 'support_attachment' | 'allergen_icon' | 'receipt_source' | 'inventory_source' | 'export_file' | 'billing_document' | 'community_media' | 'profile_avatar';
+        purpose: 'diary_photo' | 'support_attachment' | 'allergen_icon' | 'governed_icon' | 'receipt_source' | 'inventory_source' | 'export_file' | 'billing_document' | 'community_media' | 'profile_avatar';
         file_name: string; declared_mime: string; declared_size: Int64; retention_class: string; object_key: string;
         state: 'reserved' | 'uploading' | 'quarantined' | 'expired' | 'failed' | 'deleted';
         request_hash: string; idempotency_key: string; access_key_id: string; token_nonce: string; expires_at: Timestamp;
@@ -52,10 +57,11 @@ export interface DatabaseSchema {
         updated_at: OptionalInsert<Timestamp>; version: OptionalInsert<Int64>;
         target_binding_version: OptionalInsert<number>; intake_id: string | null; diary_entry_id: string | null;
         support_message_id: string | null; avatar_user_id: string | null; target_slot: string | null; target_position: number | null;
+        staff_context: OptionalInsert<boolean>; governed_resource_type: 'allergen' | 'category' | 'tag' | 'achievement' | null; governed_resource_key: string | null;
     };
     media_asset_bindings: {
         asset_id: string;
-        purpose: 'diary_photo' | 'support_attachment' | 'allergen_icon' | 'receipt_source' | 'inventory_source' | 'export_file' | 'billing_document' | 'community_media' | 'profile_avatar';
+        purpose: 'diary_photo' | 'support_attachment' | 'allergen_icon' | 'governed_icon' | 'receipt_source' | 'inventory_source' | 'export_file' | 'billing_document' | 'community_media' | 'profile_avatar';
         storage_provider: 's3-compatible'; key_reference: string; key_version: number; algorithm: 'aes-256-gcm';
         nonce: string; authentication_tag: string; created_at: OptionalInsert<Timestamp>; version: OptionalInsert<Int64>;
     };
@@ -77,6 +83,10 @@ export interface DatabaseSchema {
         lease_token: string | null; lease_until: Timestamp | null; result_code: string | null; result_evidence: JsonValue | null;
         completed_at: Timestamp | null; created_at: OptionalInsert<Timestamp>; updated_at: OptionalInsert<Timestamp>;
         version: OptionalInsert<Int64>;
+    };
+    media_worker_heartbeats: {
+        worker_kind: 'image_cdr' | 'malware_scanner'; owner_id: string; state: 'ok' | 'degraded';
+        observed_at: Timestamp; version: OptionalInsert<Int64>;
     };
     media_variant_bindings: {
         variant_id: string; processing_job_id: string; source_checksum: string; variant_checksum: string;
@@ -114,6 +124,36 @@ export interface DatabaseSchema {
         outcome: 'accepted' | 'retry_scheduled' | 'unknown' | 'failed' | 'skipped';
         message_id: string; error_code: string | null; started_at: Timestamp; finished_at: Timestamp;
         created_at: OptionalInsert<Timestamp>;
+    };
+    mail_worker_heartbeats: {
+        worker_kind: 'account_mail' | 'notification_email'; owner_id: string; state: 'ok' | 'degraded';
+        observed_at: Timestamp; last_cycle_at: Timestamp; last_accepted_at: Timestamp | null;
+        processed_count: OptionalInsert<Int64>; failed_count: OptionalInsert<Int64>; version: OptionalInsert<Int64>;
+    };
+    account_mail_reconciliations: {
+        id: string; delivery_id: string; decision: 'confirmed_accepted' | 'confirmed_failed'; reason: string;
+        idempotency_key: string; request_hash: string; before_status: 'unknown'; after_status: 'accepted' | 'failed';
+        actor_id: string; occurred_at: OptionalInsert<Timestamp>;
+    };
+    notification_email_jobs: {
+        id: string; dedup_key: string; user_id: string; notification_id: string | null; announcement_id: string | null;
+        recipient: string; category: string; priority: 'critical' | 'important' | 'informational' | 'marketing';
+        template_id: 'notification' | 'admin-news'; template_version: number; template_variables: JsonValue;
+        is_test: OptionalInsert<boolean>;
+        state: OptionalInsert<'queued' | 'processing' | 'deferred' | 'accepted' | 'unknown' | 'failed' | 'skipped' | 'delivered' | 'bounced' | 'complained'>;
+        attempt_count: OptionalInsert<number>; next_attempt_at: OptionalInsert<Timestamp>; lease_owner: string | null;
+        lease_token: string | null; lease_until: Timestamp | null; message_id: string; provider_reference: string | null;
+        last_error_code: string | null; accepted_at: Timestamp | null; completed_at: Timestamp | null;
+        created_at: OptionalInsert<Timestamp>; updated_at: OptionalInsert<Timestamp>; version: OptionalInsert<Int64>;
+    };
+    notification_email_attempts: {
+        id: string; job_id: string; attempt: number; outcome: 'accepted' | 'deferred' | 'unknown' | 'failed' | 'skipped';
+        error_code: string | null; provider_reference: string | null; started_at: Timestamp; finished_at: Timestamp;
+    };
+    notification_email_webhook_events: {
+        id: string; provider: string; provider_event_id: string; job_id: string;
+        event_type: 'delivered' | 'bounced' | 'complained' | 'failed'; reason_code: string | null;
+        occurred_at: Timestamp; received_at: OptionalInsert<Timestamp>;
     };
     acceptance_test_runs: {
         id: string; catalog_version: string; catalog_published_on: string; created_by: string;
@@ -280,6 +320,9 @@ for (const table of tables) {
     if (table.name === 'recipe_revisions')
         source +=
             'description: OptionalInsert<string | null>; category: OptionalInsert<string | null>; image_url: OptionalInsert<string | null>; tags: OptionalInsert<string[]>;\n';
+    if (table.name === 'categories')
+        source +=
+            'description: OptionalInsert<string | null>; icon_metadata: OptionalInsert<JsonValue | null>; sort_order: OptionalInsert<number>; enabled: OptionalInsert<boolean>; published_release_id: OptionalInsert<string | null>; updated_at: OptionalInsert<Timestamp>;\n';
     if (table.name === 'recipe_bookmarks') source += 'removed_at: OptionalInsert<Timestamp | null>;\n';
     if (table.name === 'author_follows') source += 'removed_at: OptionalInsert<Timestamp | null>;\n';
     if (table.name === 'inventory_batches') source += 'metadata: OptionalInsert<JsonValue>;\n';
@@ -301,6 +344,9 @@ for (const table of tables) {
     if (table.name === 'account_devices') source += 'expires_at: Timestamp;\n';
     if (table.name === 'export_jobs') source += 'idempotency_key: string | null;\n';
     if (table.name === 'recognition_jobs') source += 'intake_id: string | null;\n';
+    if (table.name === 'media_links')
+        source +=
+            "moderation_state: OptionalInsert<'visible' | 'hidden'>; moderation_reason: string | null; moderated_at: Timestamp | null; moderated_by: string | null;\n";
     if (table.name === 'ai_operations')
         source +=
             "user_id: OptionalInsert<string>; task_id: OptionalInsert<string>; contract_version: OptionalInsert<number>; command_kind: OptionalInsert<'initial' | 'continuation'>; request_hash: OptionalInsert<string>; lifecycle_state: OptionalInsert<'accepted' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'>; financial_state: OptionalInsert<'none' | 'reserved' | 'captured' | 'released' | 'reconciliation_hold'>; failure_category: OptionalInsert<string | null>; failure_retryable: OptionalInsert<boolean | null>; queued_at: OptionalInsert<Timestamp>; next_attempt_at: OptionalInsert<Timestamp>; lease_owner: OptionalInsert<string | null>; lease_token: OptionalInsert<string | null>; lease_until: OptionalInsert<Timestamp | null>; attempt_count: OptionalInsert<number>; provider_client_request_id: OptionalInsert<string | null>; provider_request_id: OptionalInsert<string | null>; requested_model: OptionalInsert<string | null>; actual_model: OptionalInsert<string | null>; token_usage: OptionalInsert<JsonValue | null>; service_tier: OptionalInsert<string | null>; task_policy_version: OptionalInsert<string>; context_manifest_version: OptionalInsert<string>; provider_profile_version: OptionalInsert<string | null>; execution_route: OptionalInsert<'backend' | 'economy' | 'balanced' | null>; routing_policy_version: OptionalInsert<string | null>; price_policy_version: OptionalInsert<string | null>; result_schema_version: OptionalInsert<string | null>; safety_policy_version: OptionalInsert<string | null>; cache_policy_version: OptionalInsert<string | null>; provider_cost_state: OptionalInsert<'none' | 'estimated_hold' | 'actual' | 'released' | null>; provider_cost_currency: OptionalInsert<string | null>; updated_at: OptionalInsert<Timestamp>; expires_at: OptionalInsert<Timestamp>; content_purged_at: OptionalInsert<Timestamp | null>;\n";

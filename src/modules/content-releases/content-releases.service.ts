@@ -263,25 +263,29 @@ export class ContentReleasesService {
         if (actor) await this.access.assertCapability(db, actor, 'content_releases.read');
         const rows = await sql<{
             id: string;
-        }>`select id from meal.content_releases order by updated_at desc,id desc`.execute(db);
+            name: string;
+            status: string;
+            version: number;
+            patchCount: number;
+            createdAt: Date;
+            updatedAt: Date;
+            publishedAt: Date | null;
+            sourceReleaseId: string | null;
+            rolledBackFromEventId: string | null;
+        }>`select r.id,r.name,r.status,r.version::int,count(p.id)::int as "patchCount",
+                   r.created_at as "createdAt",r.updated_at as "updatedAt",r.published_at as "publishedAt",
+                   r.source_release_id as "sourceReleaseId",r.rolled_back_from_event_id as "rolledBackFromEventId"
+            from meal.content_releases r
+            left join meal.content_release_patches p on p.release_id=r.id
+            group by r.id
+            order by r.updated_at desc,r.id desc`.execute(db);
         return releaseListSchema.parse({
-            items: await Promise.all(
-                rows.rows.map(async ({ id }) => {
-                    const detail = await this.detailFrom(db, id);
-                    return {
-                        id: detail.id,
-                        name: detail.name,
-                        status: detail.status,
-                        version: detail.version,
-                        patchCount: detail.patchCount,
-                        createdAt: detail.createdAt,
-                        updatedAt: detail.updatedAt,
-                        publishedAt: detail.publishedAt,
-                        sourceReleaseId: detail.sourceReleaseId,
-                        rolledBackFromEventId: detail.rolledBackFromEventId,
-                    };
-                }),
-            ),
+            items: rows.rows.map((row) => ({
+                ...row,
+                createdAt: iso(row.createdAt),
+                updatedAt: iso(row.updatedAt),
+                publishedAt: row.publishedAt ? iso(row.publishedAt) : null,
+            })),
         });
     }
     async detail(id: string, actor?: Principal) {
@@ -418,6 +422,7 @@ export class ContentReleasesService {
     private async materialize(tx: Tx, releaseId: string, patch: ReleasePatch, payload: unknown) {
         if (patch.resourceType === 'achievement') {
             const value = achievementPayloadSchema.parse(payload);
+            await this.assertGovernedIcon(tx, 'achievement', patch.resourceKey, value.icon.assetId);
             const revision = await sql<{
                 value: number;
             }>`select coalesce(max(revision),0)::int+1 value from meal.achievement_rules where code=${patch.resourceKey}`.execute(
@@ -448,8 +453,45 @@ export class ContentReleasesService {
         } else if (patch.resourceType === 'content_document') {
             contentDocumentPayloadSchema.parse(payload);
         } else {
-            dictionaryEntryPayloadSchema.parse(payload);
+            const value = dictionaryEntryPayloadSchema.parse(payload);
+            if (value.dictionary === 'category') {
+                await this.assertGovernedIcon(tx, 'category', value.code, value.icon.assetId);
+                await sql`insert into meal.categories(id,code,name,description,icon_metadata,sort_order,enabled,published_release_id)
+                    values(${randomUUID()}::uuid,${value.code},${value.label},${value.description},${JSON.stringify(value.icon)}::jsonb,${value.sortOrder},${patch.action !== 'retire' && value.enabled},${releaseId}::uuid)
+                    on conflict(code) do update set name=excluded.name,description=excluded.description,
+                      icon_metadata=excluded.icon_metadata,sort_order=excluded.sort_order,enabled=excluded.enabled,
+                      published_release_id=excluded.published_release_id,updated_at=now(),version=meal.categories.version+1`.execute(
+                    tx,
+                );
+            } else if (value.dictionary === 'tag') {
+                await this.assertGovernedIcon(tx, 'tag', value.code, value.icon.assetId);
+                await sql`insert into meal.recipe_tags(id,code,label,description,icon_metadata,sort_order,enabled,published_release_id)
+                    values(${randomUUID()}::uuid,${value.code},${value.label},${value.description},${JSON.stringify(value.icon)}::jsonb,${value.sortOrder},${patch.action !== 'retire' && value.enabled},${releaseId}::uuid)
+                    on conflict(code) do update set label=excluded.label,description=excluded.description,
+                      icon_metadata=excluded.icon_metadata,sort_order=excluded.sort_order,enabled=excluded.enabled,
+                      published_release_id=excluded.published_release_id,updated_at=now(),version=meal.recipe_tags.version+1`.execute(
+                    tx,
+                );
+            }
         }
+    }
+
+    private async assertGovernedIcon(
+        tx: Tx,
+        resourceType: 'category' | 'tag' | 'achievement',
+        resourceKey: string,
+        assetId: string | null,
+    ): Promise<void> {
+        if (!assetId) return;
+        const result = await sql<{ ready: boolean }>`select exists(
+          select 1 from meal.media_assets a join meal.media_upload_reservations r on r.asset_id=a.id
+          where a.id=${assetId}::uuid and a.status='ready' and r.staff_context and r.purpose='governed_icon'
+            and r.governed_resource_type=${resourceType} and r.governed_resource_key=${resourceKey}
+            and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id
+              and j.kind='image_cdr' and j.status='succeeded')
+            and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id
+              and j.kind='malware_scan' and j.status='succeeded')) ready`.execute(tx);
+        if (!result.rows[0]?.ready) throw new ConflictException('Icon asset is not ready or target-bound');
     }
 
     private inverse(patches: ReleasePatch[], heads: Head[]) {

@@ -4,6 +4,7 @@ interface Source {
     table: string;
     title: string;
     status: string | null;
+    time?: string;
     fields: readonly (readonly [string, string])[];
     related?: readonly (readonly [string, string, AdminSection])[];
     requiresQuery?: boolean;
@@ -126,6 +127,7 @@ export const adminSources: Record<Exclude<AdminSection, 'overview'>, Source> = {
         table: 'audit_events',
         title: 'action',
         status: null,
+        time: 'recorded_at',
         fields: [
             ['action', 'Действие'],
             ['target_type', 'Тип объекта'],
@@ -167,6 +169,7 @@ export const adminSources: Record<Exclude<AdminSection, 'overview'>, Source> = {
         table: 'background_jobs',
         title: 'kind',
         status: 'status',
+        time: 'created_at',
         fields: [
             ['kind', 'Тип задачи'],
             ['run_at', 'Плановый запуск'],
@@ -178,6 +181,7 @@ export const adminSources: Record<Exclude<AdminSection, 'overview'>, Source> = {
         table: 'admin_error_events',
         title: 'code',
         status: 'severity',
+        time: 'occurred_at',
         fields: [
             ['occurred_at', 'Время'],
             ['source', 'Источник'],
@@ -194,6 +198,7 @@ export const adminSources: Record<Exclude<AdminSection, 'overview'>, Source> = {
         table: 'admin_metric_events',
         title: 'event_name',
         status: null,
+        time: 'occurred_at',
         fields: [
             ['occurred_at', 'Измерено'],
             ['event_name', 'Метрика'],

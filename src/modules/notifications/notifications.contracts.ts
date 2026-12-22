@@ -62,9 +62,10 @@ export const notificationPreferencesSchema = z.strictObject({
     urgentFoodRisk: z.boolean(),
     version: z.number().int().positive(),
     deliveryAvailable: z.strictObject({ push: z.boolean(), email: z.boolean() }),
+    deliveryReasons: z.strictObject({ push: z.string().nullable(), email: z.string().nullable() }),
 });
 export const notificationPreferencesUpdateSchema = notificationPreferencesSchema
-    .omit({ version: true, deliveryAvailable: true })
+    .omit({ version: true, deliveryAvailable: true, deliveryReasons: true })
     .extend({ expectedVersion: z.number().int().positive(), idempotencyKey: z.uuid() })
     .strict()
     .superRefine((value, ctx) => {

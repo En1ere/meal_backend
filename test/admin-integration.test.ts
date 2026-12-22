@@ -202,6 +202,12 @@ await test('administrative command HTTP schemas preserve preferences/support env
         return Promise.resolve({
             preferences: { browser: change?.channel === 'browser' && change.enabled, mobilePush: false, email: false },
             verifiedEmail: 'admin@example.test',
+            deliveryAvailable: { browser: true, mobilePush: false, email: false },
+            deliveryReasons: {
+                browser: null,
+                mobilePush: 'web_push_not_configured',
+                email: 'notification_email_not_configured',
+            },
         });
     };
     actions.support = (ticketId, kind, input) => {

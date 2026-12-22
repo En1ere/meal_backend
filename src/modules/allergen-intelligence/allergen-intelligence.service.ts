@@ -369,9 +369,32 @@ export class AllergenIntelligenceService {
             },
         );
     }
-    upload(raw: unknown) {
-        allergenIconUploadSchema.parse(raw);
-        throw new ServiceUnavailableException('Object storage и malware scanner не подключены');
+    upload(code: string, raw: unknown, actor: Principal, requestId: string) {
+        return this.mutate(
+            code,
+            'admin.allergen.icon-upload',
+            raw,
+            allergenIconUploadSchema,
+            actor,
+            requestId,
+            async (tx, allergen, input) => {
+                const asset = await sql<{ ready: boolean }>`select exists(
+                  select 1 from meal.media_assets a join meal.media_upload_reservations r on r.asset_id=a.id
+                  where a.id=${input.assetId}::uuid and a.status='ready' and r.staff_context
+                    and r.purpose in ('allergen_icon','governed_icon')
+                    and r.governed_resource_type='allergen' and r.governed_resource_key=${code}
+                    and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id
+                      and j.kind='image_cdr' and j.status='succeeded')
+                    and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id
+                      and j.kind='malware_scan' and j.status='succeeded')) ready`.execute(tx);
+                if (!asset.rows[0]?.ready) throw new ConflictException('Icon asset is not ready or target-bound');
+                await sql`insert into meal.allergen_icons(id,allergen_id,state,fallback_key,alt_text,asset_id,updated_by)
+                  values(${randomUUID()}::uuid,${allergen.id}::uuid,'ready',${input.fallbackKey},${input.altText},
+                    ${input.assetId}::uuid,${actor.id}::uuid) on conflict(allergen_id) do update set state='ready',
+                    fallback_key=excluded.fallback_key,alt_text=excluded.alt_text,asset_id=excluded.asset_id,
+                    updated_by=excluded.updated_by,version=meal.allergen_icons.version+1`.execute(tx);
+            },
+        );
     }
     report(userId: string, raw: unknown) {
         const input = allergenReportSchema.parse(raw);

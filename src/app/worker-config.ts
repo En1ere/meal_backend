@@ -35,6 +35,7 @@ export function readWorkerApplicationConfig(env: NodeJS.ProcessEnv): AppConfig {
         LOG_LEVEL: 'warn',
         APP_VERSION: env.APP_VERSION,
         ACCOUNT_MAIL_ENABLED: false,
+        NOTIFICATION_EMAIL_ENABLED: false,
         ACCOUNT_MAIL_TOKEN_KEY: undefined,
         WEB_PUSH_ENABLED: false,
         WEB_PUSH_VAPID_SUBJECT: 'mailto:saix789@gmail.com',

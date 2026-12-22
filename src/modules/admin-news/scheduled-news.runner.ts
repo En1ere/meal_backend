@@ -1,11 +1,12 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
+import { APP_CONFIG, type AppConfig } from '../../shared/config/app-config.js';
 import { EntitlementsService } from '../entitlements/public.js';
 import { LegalConsentService } from '../legal-consents/public.js';
 import { newsContentSchema } from './admin-news.contracts.js';
-import { deliverNewsInApp, resolveNewsAudience } from './news-delivery.js';
+import { deliverNewsInApp, enqueueNewsEmail, resolveNewsAudience } from './news-delivery.js';
 
 export type ScheduledNewsRun = {
     inspected: number;
@@ -20,6 +21,7 @@ export class ScheduledNewsRunner {
         private readonly database: DatabaseService,
         private readonly entitlements: EntitlementsService,
         private readonly legalConsents: LegalConsentService,
+        @Inject(APP_CONFIG) private readonly config: AppConfig,
     ) {}
 
     /** Safe for overlapping workers: rows are locked with SKIP LOCKED and delivery has a stable dedup key. */
@@ -49,19 +51,23 @@ export class ScheduledNewsRunner {
             };
             for (const row of rows.rows) {
                 const parsed = newsContentSchema.safeParse(row.content);
-                // External delivery is deliberately fail-closed until reviewed providers exist.
-                if (!parsed.success || parsed.data.channels.some((channel) => channel !== 'in_app')) {
+                if (
+                    !parsed.success ||
+                    (parsed.data.channels.includes('email') && !this.config.NOTIFICATION_EMAIL_ENABLED) ||
+                    (parsed.data.channels.includes('push') && !this.config.WEB_PUSH_ENABLED)
+                ) {
                     result.skippedInvalid += 1;
                     continue;
                 }
                 const recipients = await resolveNewsAudience(parsed.data, tx, this.entitlements, this.legalConsents);
-                result.notificationsCreated += await deliverNewsInApp(
-                    tx,
-                    row.id,
-                    row.revision,
-                    parsed.data,
-                    recipients,
-                );
+                if (parsed.data.channels.includes('in_app') || parsed.data.channels.includes('push'))
+                    result.notificationsCreated += await deliverNewsInApp(
+                        tx,
+                        row.id,
+                        row.revision,
+                        parsed.data,
+                        recipients,
+                    );
                 const updated = await tx
                     .updateTable('announcements')
                     .set({ status: 'published', publish_at: clock, version: row.version + 1 })
@@ -70,6 +76,7 @@ export class ScheduledNewsRunner {
                     .where('version', '=', String(row.version))
                     .executeTakeFirst();
                 if (Number(updated.numUpdatedRows ?? 0) !== 1) continue;
+                await enqueueNewsEmail(tx, row.id, String(row.revision), parsed.data, recipients);
                 result.published += 1;
                 await tx
                     .insertInto('audit_events')

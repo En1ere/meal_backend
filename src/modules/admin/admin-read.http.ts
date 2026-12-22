@@ -4,7 +4,12 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AdminSessionGuard } from '../admin-auth/public.js';
 import type { Principal } from '../auth/auth.service.js';
-import { adminSearchSchema, adminSectionSchema, adminRelatedSearchSchema } from './admin-read.contracts.js';
+import {
+    adminMetricsSummaryInputSchema,
+    adminRelatedSearchSchema,
+    adminSearchSchema,
+    adminSectionSchema,
+} from './admin-read.contracts.js';
 import { AdminReadService } from './admin-read.service.js';
 
 type Schema = Extract<NonNullable<Parameters<typeof ApiBody>[0]>, { schema: unknown }>['schema'];
@@ -19,6 +24,14 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 @Controller('admin')
 export class AdminReadController {
     constructor(private readonly admin: AdminReadService) {}
+    @Post('metrics/summary')
+    @HttpCode(200)
+    @ApiBody({
+        schema: z.toJSONSchema(adminMetricsSummaryInputSchema, { io: 'input', target: 'openapi-3.0' }) as Schema,
+    })
+    metricsSummary(@Body() body: unknown, @Req() req: FastifyRequest & { principal: Principal }) {
+        return this.admin.metricsSummary(parse(adminMetricsSummaryInputSchema, body), req.principal, req.id);
+    }
     @Post(':section/:id/related/:collection/search')
     @HttpCode(200)
     @ApiParam({ name: 'section', enum: adminSectionSchema.options })

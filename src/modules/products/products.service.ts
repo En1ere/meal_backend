@@ -15,7 +15,7 @@ import {
 type Tx = Transaction<DatabaseSchema>;
 const visible = (userId: string) =>
     sql`(i.status in ('active','approved','published') or exists(select 1 from meal.catalog_proposals cp join meal.brand_products bp on bp.id=cp.product_id join meal.ingredient_variants iv on iv.id=bp.variant_id where iv.ingredient_id=i.id and cp.author_id=${userId}::uuid and cp.status in ('draft','pending','submitted','needs_changes')))`;
-const summary = sql`i.id,i.name,c.code as "categoryCode",u.code as "defaultUnit",case when i.status in ('active','approved','published') then 'approved' else 'pending' end as status`;
+const summary = sql`i.id,i.name,c.code as "categoryCode",coalesce((select array_agg(sc.code order by sc.sort_order,sc.name,sc.id) from meal.ingredient_categories ic join meal.categories sc on sc.id=ic.category_id where ic.ingredient_id=i.id and sc.enabled),'{}'::text[]) as "secondaryCategoryCodes",u.code as "defaultUnit",case when i.status in ('active','approved','published') then 'approved' else 'pending' end as status`;
 @Injectable()
 export class ProductsService {
     constructor(private readonly database: DatabaseService) {}
@@ -45,7 +45,9 @@ export class ProductsService {
         return this.run(userId, false, async (tx) => {
             const categories = await tx
                 .selectFrom('categories')
-                .select(['id', 'code', 'name'])
+                .select(['id', 'code', 'name', 'parent_id as parentId', 'description', 'sort_order as sortOrder'])
+                .where('enabled', '=', true)
+                .orderBy('sort_order')
                 .orderBy('name')
                 .limit(1000)
                 .execute();
@@ -62,7 +64,7 @@ export class ProductsService {
         return this.run(userId, false, async (tx) => {
             if (q.barcode && !validProductBarcode(q.barcode))
                 throw new HttpException('Неверная контрольная цифра штрихкода', 400);
-            const filter = sql`${visible(userId)} and (position(lower(${q.q}) in lower(i.name))>0 or exists(select 1 from jsonb_array_elements_text(coalesce(i.aliases,'[]'::jsonb)) a(value) where position(lower(${q.q}) in lower(a.value))>0)) and (${q.barcode ?? null}::text is null or exists(select 1 from meal.ingredient_variants v join meal.brand_products bp on bp.variant_id=v.id join meal.product_barcodes bc on bc.product_id=bp.id where v.ingredient_id=i.id and bc.code=${q.barcode ?? null} and (bp.status in ('active','approved','published') or exists(select 1 from meal.catalog_proposals own where own.product_id=bp.id and own.author_id=${userId}::uuid and own.status in ('draft','pending','submitted','needs_changes'))))) `;
+            const filter = sql`${visible(userId)} and (position(lower(${q.q}) in lower(i.name))>0 or exists(select 1 from jsonb_array_elements_text(coalesce(i.aliases,'[]'::jsonb)) a(value) where position(lower(${q.q}) in lower(a.value))>0)) and (${q.category ?? null}::text is null or c.code=${q.category ?? null} or exists(select 1 from meal.ingredient_categories ic join meal.categories sc on sc.id=ic.category_id where ic.ingredient_id=i.id and sc.enabled and sc.code=${q.category ?? null})) and (${q.barcode ?? null}::text is null or exists(select 1 from meal.ingredient_variants v join meal.brand_products bp on bp.variant_id=v.id join meal.product_barcodes bc on bc.product_id=bp.id where v.ingredient_id=i.id and bc.code=${q.barcode ?? null} and (bp.status in ('active','approved','published') or exists(select 1 from meal.catalog_proposals own where own.product_id=bp.id and own.author_id=${userId}::uuid and own.status in ('draft','pending','submitted','needs_changes'))))) `;
             const rows = await sql<
                 Record<string, unknown>
             >`select ${summary},i.status not in ('active','approved','published') as owned from meal.ingredients i join meal.categories c on c.id=i.primary_category_id join meal.units u on u.id=i.default_unit_id where ${filter} order by lower(i.name),i.id limit ${q.limit} offset ${q.offset}`.execute(
@@ -70,7 +72,9 @@ export class ProductsService {
             );
             const count = await sql<{
                 total: number;
-            }>`select count(*)::integer as total from meal.ingredients i where ${filter}`.execute(tx);
+            }>`select count(*)::integer as total from meal.ingredients i join meal.categories c on c.id=i.primary_category_id where ${filter}`.execute(
+                tx,
+            );
             return productListSchema.parse({
                 items: rows.rows,
                 total: count.rows[0]?.total ?? 0,
@@ -187,6 +191,11 @@ export class ProductsService {
                 throw new HttpException('Некорректный штрихкод', 400);
             if (new Set(input.allergens.map((a) => a.code)).size !== input.allergens.length)
                 throw new HttpException('Аллерген указан повторно', 400);
+            if (
+                new Set(input.secondaryCategoryIds).size !== input.secondaryCategoryIds.length ||
+                input.secondaryCategoryIds.includes(input.categoryId)
+            )
+                throw new HttpException('Дополнительные категории должны быть уникальны и отличаться от основной', 400);
             if (input.packageQuantity !== null && !/[1-9]/.test(input.packageQuantity))
                 throw new HttpException('Фасовка должна быть больше нуля', 400);
             const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
@@ -208,14 +217,24 @@ export class ProductsService {
                 .selectFrom('categories')
                 .select('id')
                 .where('id', '=', input.categoryId)
+                .where('enabled', '=', true)
                 .executeTakeFirst();
+            const secondaryCategories = input.secondaryCategoryIds.length
+                ? await tx
+                      .selectFrom('categories')
+                      .select('id')
+                      .where('id', 'in', input.secondaryCategoryIds)
+                      .where('enabled', '=', true)
+                      .execute()
+                : [];
             const unit = await tx.selectFrom('units').select('id').where('code', '=', input.unit).executeTakeFirst();
             const basisUnit = await tx
                 .selectFrom('units')
                 .select('id')
                 .where('code', '=', input.nutritionBasisUnit)
                 .executeTakeFirst();
-            if (!category || !unit || !basisUnit) throw new HttpException('Неизвестная категория или единица', 400);
+            if (!category || secondaryCategories.length !== input.secondaryCategoryIds.length || !unit || !basisUnit)
+                throw new HttpException('Неизвестная или неактивная категория или единица', 400);
             if (input.barcode) {
                 await sql`select pg_advisory_xact_lock(hashtextextended(${input.barcode},0))`.execute(tx);
                 const used = await tx
@@ -258,6 +277,17 @@ export class ProductsService {
                     ingredient_id: ingredientId,
                 })
                 .execute();
+            if (secondaryCategories.length)
+                await tx
+                    .insertInto('ingredient_categories')
+                    .values(
+                        secondaryCategories.map((secondary) => ({
+                            id: randomUUID(),
+                            ingredient_id: ingredientId,
+                            category_id: secondary.id,
+                        })),
+                    )
+                    .execute();
             await tx
                 .insertInto('brand_products')
                 .values({

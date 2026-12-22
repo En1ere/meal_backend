@@ -94,7 +94,7 @@ export const contentDocumentPayloadSchema = z.discriminatedUnion('namespace', [
 
 export const dictionaryEntryPayloadSchema = z.strictObject({
     schemaVersion: z.literal(1),
-    dictionary: z.enum(['category', 'unit', 'allergen']),
+    dictionary: z.enum(['category', 'unit', 'allergen', 'tag']),
     code: z
         .string()
         .trim()

@@ -30,6 +30,7 @@
 - [Медиа](product/media.md)
 - [Инфраструктура и качество](product/quality-infrastructure.md)
 - [Глоссарий](product/glossary.md)
+- [Внешние ресурсы для production-запуска — единый актуальный список](product/external-resources.md)
 - [Открытые production-вопросы](product/open-questions.md)
 
 Экранные нормы находятся в `docs/product/screens-*.md`. Полная ручная проверка всего реализованного функционала, ролей, тарифов, API и corner cases — в [TESTs.md](TESTs.md).

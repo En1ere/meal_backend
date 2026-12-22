@@ -1,6 +1,6 @@
 import { HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { sql, type Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config/app-config.js';
 import type { DatabaseSchema } from '../../infrastructure/database/schema.generated.js';
@@ -74,6 +74,28 @@ export class NotificationsService {
     private async db() {
         if (!this.database.db || !(await this.database.ready())) throw new ServiceUnavailableException();
         return this.database.db;
+    }
+    private async deliveryAvailability(db: Kysely<DatabaseSchema> | Tx) {
+        const heartbeat = await sql<{ ready: boolean }>`
+            select exists(
+                select 1 from meal.mail_worker_heartbeats
+                where worker_kind='notification_email'
+                  and state='ok'
+                  and observed_at > now() - interval '90 seconds'
+            ) ready`.execute(db);
+        const emailReady = this.config.NOTIFICATION_EMAIL_ENABLED && (heartbeat.rows[0]?.ready ?? false);
+        const pushReady = this.config.WEB_PUSH_ENABLED;
+        return {
+            deliveryAvailable: { push: pushReady, email: emailReady },
+            deliveryReasons: {
+                push: pushReady ? null : 'web_push_not_configured',
+                email: !this.config.NOTIFICATION_EMAIL_ENABLED
+                    ? 'notification_email_not_configured'
+                    : emailReady
+                      ? null
+                      : 'notification_email_worker_unavailable',
+            },
+        };
     }
     async list(userId: string, raw: unknown) {
         const input = notificationListQuerySchema.parse(raw);
@@ -216,12 +238,15 @@ export class NotificationsService {
     }
     async preferences(userId: string) {
         const db = await this.db();
-        const rows = await db
-            .selectFrom('notification_preferences')
-            .select(['category', 'channel', 'enabled', 'quiet_hours', 'timezone', 'urgent_opt_in', 'version'])
-            .where('user_id', '=', userId)
-            .where('channel', 'in', ['web_push', 'email'])
-            .execute();
+        const [rows, delivery] = await Promise.all([
+            db
+                .selectFrom('notification_preferences')
+                .select(['category', 'channel', 'enabled', 'quiet_hours', 'timezone', 'urgent_opt_in', 'version'])
+                .where('user_id', '=', userId)
+                .where('channel', 'in', ['web_push', 'email'])
+                .execute(),
+            this.deliveryAvailability(db),
+        ]);
         const first = rows[0];
         const quiet = object(first?.quiet_hours);
         return notificationPreferencesSchema.parse({
@@ -235,7 +260,7 @@ export class NotificationsService {
             timezone: first?.timezone ?? 'Europe/Moscow',
             urgentFoodRisk: rows.some((x) => x.urgent_opt_in),
             version: Math.max(1, ...rows.map((x) => Number(x.version))),
-            deliveryAvailable: { push: this.config.WEB_PUSH_ENABLED, email: false },
+            ...delivery,
         });
     }
     updatePreferences(userId: string, raw: unknown) {
@@ -279,6 +304,7 @@ export class NotificationsService {
                                 }),
                             )
                             .execute();
+                const delivery = await this.deliveryAvailability(tx);
                 return notificationPreferencesSchema.parse({
                     categories: input.categories,
                     quietHours: input.quietHours,
@@ -286,7 +312,7 @@ export class NotificationsService {
                     timezone: input.timezone,
                     urgentFoodRisk: input.urgentFoodRisk,
                     version: next,
-                    deliveryAvailable: { push: this.config.WEB_PUSH_ENABLED, email: false },
+                    ...delivery,
                 });
             });
         });

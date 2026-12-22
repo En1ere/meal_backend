@@ -16,8 +16,13 @@ export class RecipesController {
         private readonly auth: AuthService,
         private readonly cookies: AuthCookies,
     ) {}
+    @Get('tags')
+    tags() {
+        return this.recipes.tags();
+    }
     @ApiQuery({ name: 'q', required: false, schema: { type: 'string', maxLength: 200 } })
     @ApiQuery({ name: 'category', required: false, schema: { type: 'string', maxLength: 100 } })
+    @ApiQuery({ name: 'tag', required: false, schema: { type: 'string', minLength: 1, maxLength: 50 } })
     @ApiQuery({ name: 'tab', required: false, enum: ['for-you', 'inventory', 'new'] })
     @ApiQuery({ name: 'scope', required: false, enum: ['private', 'family'] })
     @ApiQuery({ name: 'page', required: false, schema: { type: 'integer', minimum: 1, maximum: 10000, default: 1 } })

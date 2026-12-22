@@ -20,6 +20,7 @@ import { MEDIA_OBJECT_STORE, MediaObjectStoreError, type MediaObjectStore } from
 import {
     mediaIntakeResultSchema,
     mediaReservationResultSchema,
+    mediaCapabilitySchema,
     type MediaIntakeCreateRequest,
     type MediaReservationRequest,
     type MediaReservationTarget,
@@ -49,6 +50,9 @@ type ReservationRow = {
     diaryEntryId: string | null;
     supportMessageId: string | null;
     avatarUserId: string | null;
+    staffContext: boolean;
+    governedResourceType: 'allergen' | 'category' | 'tag' | 'achievement' | null;
+    governedResourceKey: string | null;
     targetSlot: string;
     targetPosition: number;
 };
@@ -90,11 +94,27 @@ export class MediaStorageService {
             throw new ServiceUnavailableException('Media storage provider is not available');
         return { signer: this.signer, key: this.encryptionKey };
     }
-    private target(row: Pick<ReservationRow, 'intakeId' | 'diaryEntryId' | 'supportMessageId' | 'avatarUserId'>) {
+    private target(
+        row: Pick<
+            ReservationRow,
+            | 'intakeId'
+            | 'diaryEntryId'
+            | 'supportMessageId'
+            | 'avatarUserId'
+            | 'governedResourceType'
+            | 'governedResourceKey'
+        >,
+    ) {
         if (row.intakeId) return { kind: 'intake' as const, intakeId: row.intakeId };
         if (row.diaryEntryId) return { kind: 'diary_entry' as const, diaryEntryId: row.diaryEntryId };
         if (row.supportMessageId) return { kind: 'support_message' as const, supportMessageId: row.supportMessageId };
         if (row.avatarUserId) return { kind: 'profile_avatar' as const, userId: row.avatarUserId };
+        if (row.governedResourceType && row.governedResourceKey)
+            return {
+                kind: 'governed_resource' as const,
+                resourceType: row.governedResourceType,
+                resourceKey: row.governedResourceKey,
+            };
         throw new ServiceUnavailableException('Media reservation target is missing');
     }
     private targetHash(target: MediaReservationTarget) {
@@ -107,6 +127,8 @@ export class MediaStorageService {
                 return ['support_message', target.supportMessageId];
             case 'profile_avatar':
                 return ['profile_avatar', target.userId];
+            case 'governed_resource':
+                return ['governed_resource', target.resourceType, target.resourceKey];
         }
     }
     private targetSlot(target: MediaReservationTarget) {
@@ -119,6 +141,8 @@ export class MediaStorageService {
                 return 'attachment';
             case 'profile_avatar':
                 return 'avatar';
+            case 'governed_resource':
+                return 'icon';
         }
     }
     private targetKey(target: MediaReservationTarget, position: number) {
@@ -162,6 +186,39 @@ export class MediaStorageService {
             fieldName: 'file' as const,
             requiredHeaders: [{ name: 'X-Media-Upload-Token', value: token }],
         };
+    }
+    private staffUpload(assetId: string, userId: string, nonce: string, expiresAt: Date) {
+        const target = this.upload(assetId, userId, nonce, expiresAt);
+        return {
+            ...target,
+            uploadUrl: `${this.config.MEDIA_STORAGE_PUBLIC_ORIGIN}/api/v1/admin/media/assets/${assetId}/content`,
+        };
+    }
+
+    async capability() {
+        const configured =
+            this.config.MEDIA_STORAGE_ENABLED &&
+            !!this.signer &&
+            !!this.encryptionKey &&
+            this.objects.status().configured;
+        if (!configured)
+            return mediaCapabilitySchema.parse({ available: false, reason: 'media_storage_not_configured' });
+        const db = await this.db();
+        const heartbeat = await sql<{ cdr: boolean; scanner: boolean }>`select
+          exists(select 1 from meal.media_worker_heartbeats where worker_kind='image_cdr'
+            and state='ok' and observed_at>now()-interval '90 seconds') cdr,
+          exists(select 1 from meal.media_worker_heartbeats where worker_kind='malware_scanner'
+            and state='ok' and observed_at>now()-interval '90 seconds') scanner`.execute(db);
+        const ready = heartbeat.rows[0];
+        return mediaCapabilitySchema.parse({
+            available: ready?.cdr === true && ready.scanner === true,
+            reason:
+                ready?.scanner !== true
+                    ? 'malware_scanner_unavailable'
+                    : ready.cdr !== true
+                      ? 'media_processor_unavailable'
+                      : null,
+        });
     }
     private result(row: ReservationRow, upload: ReturnType<MediaStorageService['upload']> | null = null) {
         return mediaReservationResultSchema.parse({
@@ -251,6 +308,7 @@ export class MediaStorageService {
         userId: string,
         purpose: MediaReservationRequest['purpose'],
         target: MediaReservationTarget,
+        staffContext = false,
     ): Promise<void> {
         let allowed = false;
         if (target.kind === 'intake') {
@@ -267,14 +325,36 @@ export class MediaStorageService {
             ) allowed`.execute(tx);
             allowed = result.rows[0]?.allowed === true;
         } else if (target.kind === 'support_message' && purpose === 'support_attachment') {
-            const result = await sql<{ allowed: boolean }>`select exists(
-              select 1 from meal.support_messages m join meal.support_tickets t on t.id=m.ticket_id
-              where m.id=${target.supportMessageId}::uuid and m.author_id=${userId}::uuid
-                and t.requester_id=${userId}::uuid and m.internal=false
-            ) allowed`.execute(tx);
+            const result = staffContext
+                ? await sql<{ allowed: boolean }>`select exists(
+                    select 1 from meal.support_messages m join meal.support_tickets t on t.id=m.ticket_id
+                    where m.id=${target.supportMessageId}::uuid and exists(
+                      select 1 from meal.staff_role_assignments r where r.user_id=${userId}::uuid
+                        and r.role in ('admin','moderator') and r.revoked_at is null)
+                  ) allowed`.execute(tx)
+                : await sql<{ allowed: boolean }>`select exists(
+                    select 1 from meal.support_messages m join meal.support_tickets t on t.id=m.ticket_id
+                    where m.id=${target.supportMessageId}::uuid and m.author_id=${userId}::uuid
+                      and t.requester_id=${userId}::uuid and m.internal=false
+                  ) allowed`.execute(tx);
             allowed = result.rows[0]?.allowed === true;
         } else if (target.kind === 'profile_avatar' && purpose === 'profile_avatar') {
             allowed = target.userId === userId;
+        } else if (
+            staffContext &&
+            target.kind === 'governed_resource' &&
+            (purpose === 'allergen_icon' || purpose === 'governed_icon')
+        ) {
+            const result = await sql<{ allowed: boolean }>`select
+              exists(select 1 from meal.staff_role_assignments r where r.user_id=${userId}::uuid
+                and r.role='admin' and r.revoked_at is null)
+              and case ${target.resourceType}
+                when 'allergen' then exists(select 1 from meal.allergens a where a.code=${target.resourceKey})
+                when 'category' then ${/^[a-z0-9][a-z0-9._-]{0,99}$/.test(target.resourceKey)}
+                when 'tag' then ${/^[a-z0-9][a-z0-9._-]{0,99}$/.test(target.resourceKey)}
+                when 'achievement' then ${/^[a-z0-9][a-z0-9._-]{0,99}$/.test(target.resourceKey)}
+                else false end allowed`.execute(tx);
+            allowed = result.rows[0]?.allowed === true;
         }
         if (!allowed) throw new ForbiddenException('Media target is unavailable');
     }
@@ -301,12 +381,13 @@ export class MediaStorageService {
         )
             throw new ServiceUnavailableException('Media storage quota is unavailable');
     }
-    async reserve(userId: string, input: MediaReservationRequest) {
+    async reserve(userId: string, input: MediaReservationRequest, staffContext = false) {
         this.runtime();
         if ((input.target.kind === 'profile_avatar' || input.target.kind === 'diary_entry') && input.position !== 0)
             throw new ConflictException('Media target supports one image');
         const policy = mediaPurposePolicy(input.purpose, input.mimeType, input.sizeBytes);
-        if (!policy.userReservable) throw new ForbiddenException('Это назначение доступно только внутреннему процессу');
+        if (!staffContext && !policy.userReservable)
+            throw new ForbiddenException('Это назначение доступно только внутреннему процессу');
         const hash = this.requestHash(input);
         const row = await this.database.transaction(async (tx) => {
             await this.assertActive(userId, tx);
@@ -320,7 +401,8 @@ export class MediaStorageService {
               r.declared_mime "mimeType",r.declared_size::text "sizeBytes",r.state,a.checksum,r.failure_code "failureCode",
               r.object_key "objectKey",r.request_hash "requestHash",r.access_key_id "accessKeyId",r.token_nonce "tokenNonce",
               r.expires_at "expiresAt",r.version::text version,r.intake_id "intakeId",r.diary_entry_id "diaryEntryId",
-              r.support_message_id "supportMessageId",r.avatar_user_id "avatarUserId",r.target_slot "targetSlot",
+              r.support_message_id "supportMessageId",r.avatar_user_id "avatarUserId",r.staff_context "staffContext",
+              r.governed_resource_type "governedResourceType",r.governed_resource_key "governedResourceKey",r.target_slot "targetSlot",
               r.target_position "targetPosition"
               from meal.media_upload_reservations r left join meal.media_assets a on a.id=r.asset_id
               where r.uploader_id=${userId}::uuid and r.idempotency_key=${input.idempotencyKey}::uuid limit 1`.execute(
@@ -330,7 +412,7 @@ export class MediaStorageService {
                 if (replay.rows[0].requestHash !== hash) throw new ConflictException('Idempotency key reused');
                 return replay.rows[0];
             }
-            await this.assertTargetAccess(tx, userId, input.purpose, input.target);
+            await this.assertTargetAccess(tx, userId, input.purpose, input.target, staffContext);
             await sql`select pg_advisory_xact_lock(hashtextextended(${this.targetKey(input.target, input.position)},0))`.execute(
                 tx,
             );
@@ -339,6 +421,8 @@ export class MediaStorageService {
             const targetSupportMessageId =
                 input.target.kind === 'support_message' ? input.target.supportMessageId : null;
             const targetAvatarUserId = input.target.kind === 'profile_avatar' ? input.target.userId : null;
+            const governedResourceType = input.target.kind === 'governed_resource' ? input.target.resourceType : null;
+            const governedResourceKey = input.target.kind === 'governed_resource' ? input.target.resourceKey : null;
             const occupied = await sql<{ occupied: boolean }>`select exists(
               select 1 from meal.media_upload_reservations r where r.target_binding_version=1
                 and r.target_slot=${this.targetSlot(input.target)} and r.target_position=${input.position}
@@ -346,6 +430,8 @@ export class MediaStorageService {
                 and r.diary_entry_id is not distinct from ${targetDiaryEntryId}::uuid
                 and r.support_message_id is not distinct from ${targetSupportMessageId}::uuid
                 and r.avatar_user_id is not distinct from ${targetAvatarUserId}::uuid
+                and r.governed_resource_type is not distinct from ${governedResourceType}
+                and r.governed_resource_key is not distinct from ${governedResourceKey}
                 and r.state not in ('expired','failed','deleted')
             ) occupied`.execute(tx);
             if (occupied.rows[0]?.occupied) throw new ConflictException('Media target position is occupied');
@@ -362,11 +448,13 @@ export class MediaStorageService {
             const targetSlot = this.targetSlot(input.target);
             await sql`insert into meal.media_upload_reservations(asset_id,uploader_id,purpose,file_name,declared_mime,
               declared_size,retention_class,object_key,state,request_hash,idempotency_key,access_key_id,token_nonce,expires_at,
-              intake_id,diary_entry_id,support_message_id,avatar_user_id,target_binding_version,target_slot,target_position)
+              intake_id,diary_entry_id,support_message_id,avatar_user_id,target_binding_version,target_slot,target_position,
+              staff_context,governed_resource_type,governed_resource_key)
               values(${assetId}::uuid,${userId}::uuid,${input.purpose},${input.fileName},${input.mimeType},${input.sizeBytes},
               ${policy.retentionClass},${objectKey},'reserved',${hash},${input.idempotencyKey}::uuid,
               ${this.config.MEDIA_STORAGE_ACCESS_KEY_ID!},${nonce},${expiresAt},${intakeId}::uuid,${diaryEntryId}::uuid,
-              ${supportMessageId}::uuid,${avatarUserId}::uuid,1,${targetSlot},${input.position})`.execute(tx);
+              ${supportMessageId}::uuid,${avatarUserId}::uuid,1,${targetSlot},${input.position},${staffContext},
+              ${governedResourceType},${governedResourceKey})`.execute(tx);
             return {
                 assetId,
                 uploaderId: userId,
@@ -386,13 +474,18 @@ export class MediaStorageService {
                 diaryEntryId,
                 supportMessageId,
                 avatarUserId,
+                staffContext,
+                governedResourceType,
+                governedResourceKey,
                 targetSlot,
                 targetPosition: input.position,
             };
         });
         const upload =
             row.state === 'reserved' && row.expiresAt.getTime() > Date.now()
-                ? this.upload(row.assetId, userId, row.tokenNonce, row.expiresAt)
+                ? row.staffContext
+                    ? this.staffUpload(row.assetId, userId, row.tokenNonce, row.expiresAt)
+                    : this.upload(row.assetId, userId, row.tokenNonce, row.expiresAt)
                 : null;
         return this.result(row, upload);
     }
@@ -407,7 +500,8 @@ export class MediaStorageService {
               r.failure_code "failureCode",r.object_key "objectKey",r.request_hash "requestHash",r.access_key_id "accessKeyId",
               r.token_nonce "tokenNonce",r.expires_at "expiresAt",r.version::text version,r.intake_id "intakeId",
               r.diary_entry_id "diaryEntryId",r.support_message_id "supportMessageId",r.avatar_user_id "avatarUserId",
-              r.target_slot "targetSlot",r.target_position "targetPosition"
+              r.staff_context "staffContext",r.governed_resource_type "governedResourceType",
+              r.governed_resource_key "governedResourceKey",r.target_slot "targetSlot",r.target_position "targetPosition"
               from meal.media_upload_reservations r
               left join meal.media_assets a on a.id=r.asset_id where r.asset_id=${assetId}::uuid
                 and r.uploader_id=${userId}::uuid limit 1`.execute(tx);
@@ -419,10 +513,32 @@ export class MediaStorageService {
         const row = await this.owned(assetId, userId);
         return this.result(row, null);
     }
+    async assertReadyStaffAsset(
+        assetId: string,
+        purpose: 'support_attachment' | 'allergen_icon' | 'governed_icon',
+        target: MediaReservationTarget,
+    ): Promise<void> {
+        const db = await this.db();
+        const governedType = target.kind === 'governed_resource' ? target.resourceType : null;
+        const governedKey = target.kind === 'governed_resource' ? target.resourceKey : null;
+        const supportMessageId = target.kind === 'support_message' ? target.supportMessageId : null;
+        const result = await sql<{ ready: boolean }>`select exists(
+          select 1 from meal.media_upload_reservations r join meal.media_assets a on a.id=r.asset_id
+          where r.asset_id=${assetId}::uuid and r.staff_context and r.purpose=${purpose} and a.status='ready'
+            and r.support_message_id is not distinct from ${supportMessageId}::uuid
+            and r.governed_resource_type is not distinct from ${governedType}
+            and r.governed_resource_key is not distinct from ${governedKey}
+            and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id and j.kind='image_cdr' and j.status='succeeded')
+            and exists(select 1 from meal.media_processing_jobs j where j.asset_id=a.id and j.kind='malware_scan' and j.status='succeeded')
+            and (${supportMessageId}::uuid is null or exists(select 1 from meal.media_links l where l.asset_id=a.id
+              and l.support_message_id=${supportMessageId}::uuid and l.moderation_state='visible'))
+        ) ready`.execute(db);
+        if (!result.rows[0]?.ready) throw new ConflictException('Staff media asset is not ready or target-bound');
+    }
     private async claimUpload(row: ReservationRow, userId: string): Promise<void> {
         await this.database.transaction(async (tx) => {
             await this.assertActive(userId, tx);
-            await this.assertTargetAccess(tx, userId, row.purpose, this.target(row));
+            await this.assertTargetAccess(tx, userId, row.purpose, this.target(row), row.staffContext);
             const claimed = await sql<{ version: string }>`update meal.media_upload_reservations
               set state='uploading',failure_code=null,updated_at=now(),version=version+1
               where asset_id=${row.assetId}::uuid and uploader_id=${userId}::uuid and state='reserved'
@@ -526,6 +642,9 @@ export class MediaStorageService {
                 await sql`insert into meal.media_processing_jobs(id,kind,status,asset_id,intake_id,policy_version,
                   source_checksum) values(${randomUUID()}::uuid,'image_cdr','queued',${assetId}::uuid,
                   ${row.intakeId}::uuid,'image-cdr-v1',${completed.checksum})`.execute(tx);
+                await sql`insert into meal.media_processing_jobs(id,kind,status,asset_id,intake_id,policy_version,
+                  source_checksum) values(${randomUUID()}::uuid,'malware_scan','queued',${assetId}::uuid,
+                  ${row.intakeId}::uuid,'malware-scan-v1',${completed.checksum})`.execute(tx);
                 await sql`update meal.media_upload_reservations set state='quarantined',completed_at=now(),updated_at=now(),
                   version=version+1 where asset_id=${assetId}::uuid and state='uploading'`.execute(tx);
             });
@@ -545,7 +664,7 @@ export class MediaStorageService {
         }
         return this.status(assetId, userId);
     }
-    async createDownloadTarget(assetId: string, userId: string) {
+    async createDownloadTarget(assetId: string, userId: string, staffContext = false) {
         const row = await this.owned(assetId, userId);
         await this.assertActive(userId);
         if (row.state !== 'ready') throw new ConflictException('Media is not ready');
@@ -561,7 +680,7 @@ export class MediaStorageService {
             assetId,
             target: {
                 method: 'GET' as const,
-                downloadUrl: `${this.config.MEDIA_STORAGE_PUBLIC_ORIGIN}/api/v1/media/assets/${assetId}/content`,
+                downloadUrl: `${this.config.MEDIA_STORAGE_PUBLIC_ORIGIN}/api/v1/${staffContext ? 'admin/media' : 'media'}/assets/${assetId}/content`,
                 expiresAt: expiresAt.toISOString(),
                 requiredHeaders: [{ name: 'X-Media-Download-Token', value: token }],
             },

@@ -619,6 +619,8 @@ export async function runAdminDomainAcceptance({
     });
 
     const releaseCreatePayload = { name: `Acceptance release ${suffix}`, idempotencyKey: randomUUID() };
+    const categoryCode = `acceptance-category-${suffix}`;
+    const tagCode = `acceptance-tag-${suffix}`;
     const releaseCreated = await replay(
         'POST',
         '/api/v1/admin/content-releases',
@@ -635,6 +637,27 @@ export async function runAdminDomainAcceptance({
         resourceKey: `acceptance-level-${suffix}-${index + 1}`,
         payload: { level: index + 1, threshold: index * 100, title: `Acceptance level ${index + 1}` },
     }));
+    for (const [dictionary, code, label] of [
+        ['category', categoryCode, 'Acceptance category'],
+        ['tag', tagCode, 'Acceptance tag'],
+    ])
+        patches.push({
+            patchId: randomUUID(),
+            expectedVersion: 0,
+            resourceType: 'dictionary_entry',
+            action: 'create',
+            resourceKey: `${dictionary}:${code}`,
+            payload: {
+                schemaVersion: 1,
+                dictionary,
+                code,
+                label,
+                description: null,
+                icon: { assetId: null, fallbackKey: dictionary, alt: label },
+                sortOrder: 10,
+                enabled: true,
+            },
+        });
     const saveBase = { name: releaseCreatePayload.name, patches, clientRevision: 1 };
     const releaseSavePayload = {
         ...saveBase,
@@ -674,6 +697,18 @@ export async function runAdminDomainAcceptance({
         'content release publish',
     );
     assert.equal(releasePublished.json().data.status, 'published');
+    const materializedDictionary = await pool.query(
+        `select
+          (select enabled from meal.categories where code=$1) category_enabled,
+          (select enabled from meal.recipe_tags where code=$2) tag_enabled`,
+        [categoryCode, tagCode],
+    );
+    assert.deepEqual(materializedDictionary.rows[0], { category_enabled: true, tag_enabled: true });
+    const tagReference = expectStatus(await request('GET', '/api/v1/recipes/tags'), 200, 'recipe tag reference');
+    assert.equal(
+        tagReference.json().data.items.some((item) => item.code === tagCode),
+        true,
+    );
     expectStatus(await request('GET', '/api/v1/admin/content-releases/history'), 200, 'content release history');
     const edited = await replay(
         'POST',
@@ -692,6 +727,13 @@ export async function runAdminDomainAcceptance({
         'content release rollback',
     );
     assert.equal(releaseRolledBack.json().data.status, 'draft');
+    const retiredDictionary = await pool.query(
+        `select
+          (select enabled from meal.categories where code=$1) category_enabled,
+          (select enabled from meal.recipe_tags where code=$2) tag_enabled`,
+        [categoryCode, tagCode],
+    );
+    assert.deepEqual(retiredDictionary.rows[0], { category_enabled: false, tag_enabled: false });
     const releaseEffects = await pool.query(
         `select r.status,r.version::int,
           (select count(*)::int from meal.content_release_events e where e.release_id=r.id) events,

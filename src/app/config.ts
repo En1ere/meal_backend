@@ -56,6 +56,10 @@ export const configSchema = z.object({
         .string()
         .regex(/^[A-Za-z0-9+/]{43}=$/)
         .optional(),
+    NOTIFICATION_EMAIL_ENABLED: z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((value) => value === 'true'),
     WEB_PUSH_ENABLED: z
         .enum(['true', 'false'])
         .default('false')

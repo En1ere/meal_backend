@@ -16,6 +16,7 @@ export class ProductsController {
     constructor(private readonly products: ProductsService) {}
     @ApiQuery({ name: 'q', required: false, schema: { type: 'string' } })
     @ApiQuery({ name: 'barcode', required: false, schema: { type: 'string' } })
+    @ApiQuery({ name: 'category', required: false, schema: { type: 'string', maxLength: 120 } })
     @ApiQuery({ name: 'limit', required: false, schema: { type: 'integer' } })
     @ApiQuery({ name: 'offset', required: false, schema: { type: 'integer' } })
     @Get()

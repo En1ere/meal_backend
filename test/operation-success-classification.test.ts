@@ -76,9 +76,12 @@ const explicitLiveSuccess = new Set([
     'AdminNewsController_cancel',
     'AdminNewsController_test',
     'AdminObservabilityController_read',
+    'AdminReadController_metricsSummary',
+    'AdminMediaStorageController_capability',
     'AdminRuntimeSettingsController_read',
     'AdminRuntimeSettingsController_preview',
     'AdminRuntimeSettingsController_execute',
+    'AdminRuntimeSettingsController_reconcileAccountMail',
     'AdminAcceptanceTestsController_read',
     'AdminAcceptanceTestsController_update',
     'AdminAcceptanceTestsController_reset',
@@ -272,6 +275,7 @@ const explicitLiveSuccess = new Set([
     'RecipesController_bookmark',
     'RecipesController_detail',
     'RecipesController_list',
+    'RecipesController_tags',
     'RecipesController_personal',
     'RecommendationsController_list',
     'RecommendationsController_event',
@@ -363,6 +367,11 @@ const explicitLiveSuccess = new Set([
 ]);
 
 const providerFailClosed = new Map([
+    ['AdminMediaStorageController_reserve', 'object storage and malware scanner'],
+    ['AdminMediaStorageController_status', 'object storage and malware scanner'],
+    ['AdminMediaStorageController_complete', 'object storage and malware scanner'],
+    ['AdminMediaStorageController_download', 'object storage and malware scanner'],
+    ['AdminMediaStorageController_createDownloadTarget', 'object storage and malware scanner'],
     ['AdminAllergensController_upload', 'object storage and malware scanner'],
     ['AdminReviewController_prepareExport', 'protected export storage'],
     ['AiController_purchase', 'payment adapter'],
@@ -374,6 +383,8 @@ const providerFailClosed = new Map([
     ['MediaStorageController_complete', 'provider infrastructure and user media gate are intentionally disabled'],
     ['MediaStorageController_download', 'scanner promotion and user media gate are unavailable'],
     ['MediaStorageController_downloadTarget', 'scanner promotion and user media gate are unavailable'],
+    ['EmailWebhookController_receive', 'provider signature verification adapter'],
+    ['PaymentWebhookController_receive', 'payment provider signature verification adapter'],
 ]);
 
 const externalSuccessRequired = new Map([
@@ -392,7 +403,7 @@ void test('every OpenAPI operation has an honest success/effect acceptance class
         .flatMap((pathItem) => Object.values(pathItem))
         .filter((operation): operation is Operation & { operationId: string } => Boolean(operation?.operationId));
     const ids = new Set(operations.map((operation) => operation.operationId));
-    assert.equal(ids.size, 370);
+    assert.equal(ids.size, 381);
     assert.equal(operations.length, ids.size, 'operationId values must remain unique');
 
     for (const id of explicitLiveSuccess) assert.ok(ids.has(id), `${id}: explicit live-success operation is absent`);
@@ -415,8 +426,8 @@ void test('every OpenAPI operation has an honest success/effect acceptance class
             .map((tag) => [tag, pending.filter((operation) => (operation.tags?.[0] ?? 'untagged') === tag).length]),
     );
 
-    assert.equal(explicitLiveSuccess.size, 354);
-    assert.equal(providerFailClosed.size, 11);
+    assert.equal(explicitLiveSuccess.size, 358);
+    assert.equal(providerFailClosed.size, 18);
     assert.equal(externalSuccessRequired.size, 5);
     assert.equal(pending.length, 0);
     assert.deepEqual(pendingByTag, {});

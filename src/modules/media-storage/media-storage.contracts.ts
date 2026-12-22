@@ -24,7 +24,17 @@ export const mediaReservationTargetSchema = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('diary_entry'), diaryEntryId: z.uuid() }),
     z.strictObject({ kind: z.literal('support_message'), supportMessageId: z.uuid() }),
     z.strictObject({ kind: z.literal('profile_avatar'), userId: z.uuid() }),
+    z.strictObject({
+        kind: z.literal('governed_resource'),
+        resourceType: z.enum(['allergen', 'category', 'tag', 'achievement']),
+        resourceKey: z.string().trim().min(1).max(200),
+    }),
 ]);
+
+export const mediaCapabilitySchema = z.strictObject({
+    available: z.boolean(),
+    reason: z.string().nullable(),
+});
 
 export const mediaReservationRequestSchema = z.strictObject({
     purpose: mediaPurposeSchema,
@@ -43,6 +53,15 @@ export const mediaReservationRequestSchema = z.strictObject({
         .positive()
         .max(10 * 1024 * 1024),
     idempotencyKey: z.uuid(),
+});
+
+export const staffMediaReservationRequestSchema = mediaReservationRequestSchema.superRefine((value, context) => {
+    const validSupport = value.purpose === 'support_attachment' && value.target.kind === 'support_message';
+    const validIcon =
+        (value.purpose === 'allergen_icon' || value.purpose === 'governed_icon') &&
+        value.target.kind === 'governed_resource';
+    if (!validSupport && !validIcon)
+        context.addIssue({ code: 'custom', path: ['target'], message: 'Unsupported staff media target' });
 });
 
 export const mediaStorageStateSchema = z.enum([

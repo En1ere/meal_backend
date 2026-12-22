@@ -1,5 +1,11 @@
 # Backend version-list
 
+0.0.314 - 22.12.2026 | 15:59 - Добавлен единый канонический список внешних ресурсов для production-запуска с правилами ведения и ссылками из master-навигатора и production-спецификации. Код, OpenAPI 0.0.73 и database schema v45 не изменялись.
+0.0.313 - 22.12.2026 | 15:17 - Завершён полный backend checkpoint: schema v45, категории/теги и вторичные категории продуктов, email-уведомления, staff media, provider-safe webhooks, возвраты, структурированная наблюдаемость и least-privilege PostgreSQL provisioning. Исправлены grants и локальные PostgreSQL-скрипты; 604/604 тестов, архитектурные, типовые, lint/build и чистый live PostgreSQL acceptance проходят.
+0.0.312 - 22.12.2026 | 14:55 - Live PostgreSQL acceptance синхронизирован с manifest/OpenAPI v42 и актуальным OCR `requiresReview`; legal evidence работает локально, отключённый AI проверяется fail-closed, граница почтового воркера проверяет разрешённые и закрытые столбцы токена без ошибочного ожидания полного доступа к таблице, а Windows-скрипт локальной БД больше не зависает на `pg_ctl` и проверяет фактическое состояние кластера.
+
+0.0.311 - 22.12.2026 | 10:31 - Исправлены transport и CORS-контракты content releases/Web Push, список релизов переведён с неограниченного N+1 на единый summary-запрос, описание OpenAPI синхронизировано со schema v42; транзитивный `semver` закреплён на безопасной версии 7.8.6.
+
 0.0.310 - 14.12.2026 | время не фиксируется - Добавлен корневой `DEPLOY.md`: автономный агентский runbook серверного развёртывания PostgreSQL, backend, frontend и admin с immutable images, TLS/Nginx, миграциями, smoke/rollback и безопасной retention-политикой одной подтверждённой копии БД.
 
 0.0.309 - 14.12.2026 | время не фиксируется - Весь оставшийся AI HTTP-контур временно закрыт fail-closed: пользовательские appeals и административные AI/Free AI controllers после своей auth boundary возвращают `503 AI_TEMPORARILY_DISABLED` и не вызывают сервисы. OpenAPI-маршруты сохранены для совместимости.

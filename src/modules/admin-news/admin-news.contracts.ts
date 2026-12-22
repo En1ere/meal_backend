@@ -90,6 +90,11 @@ export const newsResultSchema = z.strictObject({
         })
         .nullable(),
     message: z.string(),
+    channelCapabilities: z.strictObject({
+        in_app: z.strictObject({ available: z.literal(true), reason: z.null() }),
+        email: z.strictObject({ available: z.boolean(), reason: z.string().nullable() }),
+        push: z.strictObject({ available: z.boolean(), reason: z.string().nullable() }),
+    }),
 });
 export type NewsCommand = z.infer<typeof newsCommandSchema>;
 export type NewsResult = z.infer<typeof newsResultSchema>;

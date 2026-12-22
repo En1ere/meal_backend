@@ -5,6 +5,7 @@ SET LOCAL statement_timeout='30s';
 GRANT USAGE ON SCHEMA meal TO meal_app;
 GRANT USAGE ON SCHEMA meal TO meal_mail_worker;
 GRANT USAGE ON SCHEMA meal TO meal_media_worker;
+GRANT USAGE ON SCHEMA meal TO meal_notification_mail_worker;
 GRANT SELECT,INSERT ON meal.admin_session_unlocks TO meal_app;
 GRANT SELECT ON meal.schema_migrations,meal.environment,meal.users,meal.password_credentials,
  meal.user_settings,meal.sessions,meal.auth_challenges,meal.mfa_factors,meal.mfa_recovery_codes,
@@ -84,6 +85,13 @@ GRANT INSERT ON meal.data_scopes,meal.storage_locations,meal.inventory_batches,
  meal.composition_allergens,meal.catalog_proposals,meal.catalog_proposal_revisions,
  meal.moderation_cases TO meal_app;
 GRANT UPDATE(name,version) ON meal.storage_locations TO meal_app;
+-- v43 content-release dictionary projections. Categories remain soft-retired because catalog rows reference them.
+GRANT SELECT,INSERT ON meal.recipe_tags TO meal_app;
+GRANT INSERT ON meal.categories TO meal_app;
+GRANT UPDATE(label,description,icon_metadata,sort_order,enabled,published_release_id,updated_at,version)
+ ON meal.recipe_tags TO meal_app;
+GRANT UPDATE(name,description,icon_metadata,sort_order,enabled,published_release_id,updated_at,version)
+ ON meal.categories TO meal_app;
 GRANT UPDATE(name,quantity,quantity_known,unit_id,location_id,precision,package_state,
  opened_at,purchased_on,expiry_on,barcode_snapshot,archived_at,metadata,version)
  ON meal.inventory_batches TO meal_app;
@@ -317,12 +325,36 @@ GRANT UPDATE(status,attempts,available_at,lease_owner,lease_token,lease_until,pr
  last_error_code,accepted_at,completed_at,updated_at,version)
  ON meal.account_mail_deliveries TO meal_mail_worker;
 GRANT INSERT ON meal.account_mail_attempts TO meal_mail_worker;
+-- v44 honest mail readiness and explicit terminal-unknown reconciliation.
+GRANT SELECT ON meal.mail_worker_heartbeats TO meal_app;
+GRANT SELECT(id,status,available_at,accepted_at,completed_at,last_error_code,version)
+ ON meal.account_mail_deliveries TO meal_app;
+GRANT SELECT,INSERT ON meal.account_mail_reconciliations TO meal_app;
+GRANT UPDATE(status,provider_reference,last_error_code,accepted_at,completed_at,updated_at,version)
+ ON meal.account_mail_deliveries TO meal_app;
+GRANT INSERT,UPDATE ON meal.mail_worker_heartbeats TO meal_mail_worker;
+-- Generic notification email has an isolated queue and least-privilege worker role.
+GRANT SELECT,INSERT ON meal.notification_email_jobs TO meal_app;
+GRANT UPDATE(state,next_attempt_at,completed_at,updated_at,version) ON meal.notification_email_jobs TO meal_app;
+GRANT INSERT ON meal.notification_email_webhook_events TO meal_app;
+GRANT UPDATE(state,last_error_code,completed_at,updated_at,version) ON meal.notification_email_jobs TO meal_app;
+GRANT SELECT(id,email_normalized,email_verified_at,status,archived_at) ON meal.users TO meal_notification_mail_worker;
+GRANT SELECT(user_id,category,channel,enabled,timezone,quiet_hours,urgent_opt_in) ON meal.notification_preferences TO meal_notification_mail_worker;
+GRANT SELECT(user_id,kind,action,revision) ON meal.legal_consent_events TO meal_notification_mail_worker;
+GRANT SELECT(id,status,revision) ON meal.announcements TO meal_notification_mail_worker;
+GRANT SELECT,DELETE ON meal.notification_email_jobs TO meal_notification_mail_worker;
+GRANT UPDATE(state,attempt_count,next_attempt_at,lease_owner,lease_token,lease_until,provider_reference,
+ last_error_code,accepted_at,completed_at,updated_at,version) ON meal.notification_email_jobs TO meal_notification_mail_worker;
+GRANT INSERT,DELETE ON meal.notification_email_attempts TO meal_notification_mail_worker;
+GRANT INSERT,DELETE ON meal.notification_email_webhook_events TO meal_notification_mail_worker;
+GRANT INSERT,UPDATE ON meal.mail_worker_heartbeats TO meal_notification_mail_worker;
 -- v32 encrypted S3-compatible media quarantine. The HTTP role cannot publish, scan or delete metadata.
 GRANT SELECT ON meal.media_upload_reservations TO meal_app;
 REVOKE INSERT ON meal.media_upload_reservations FROM meal_app;
 GRANT INSERT(asset_id,uploader_id,purpose,file_name,declared_mime,declared_size,retention_class,object_key,
  state,request_hash,idempotency_key,access_key_id,token_nonce,expires_at,intake_id,diary_entry_id,
- support_message_id,avatar_user_id,target_slot,target_position) ON meal.media_upload_reservations TO meal_app;
+ support_message_id,avatar_user_id,target_slot,target_position,staff_context,governed_resource_type,
+ governed_resource_key) ON meal.media_upload_reservations TO meal_app;
 GRANT UPDATE(state,completed_at,failure_code,updated_at,version) ON meal.media_upload_reservations TO meal_app;
 GRANT INSERT ON meal.media_assets,meal.media_asset_bindings,meal.media_processing_runs TO meal_app;
 GRANT SELECT ON meal.media_asset_bindings,meal.media_processing_runs TO meal_app;
@@ -336,6 +368,8 @@ GRANT UPDATE(state,failure_code,completed_at,updated_at,version) ON meal.media_i
 GRANT INSERT(id,intake_id,asset_id,slot,position) ON meal.media_intake_sources TO meal_app;
 GRANT INSERT(id,position,slot,asset_id,diary_entry_id,support_message_id,avatar_user_id)
  ON meal.media_links TO meal_app;
+GRANT UPDATE(moderation_state,moderation_reason,moderated_at,moderated_by,version) ON meal.media_links TO meal_app;
+GRANT SELECT ON meal.media_worker_heartbeats TO meal_app;
 GRANT INSERT ON meal.media_processing_jobs TO meal_app;
 GRANT INSERT ON meal.recognition_jobs,meal.recognition_sources,meal.recognition_fields,
  meal.recognition_review_snapshots TO meal_app;
@@ -343,9 +377,12 @@ GRANT UPDATE(status,result_snapshot,version) ON meal.recognition_jobs TO meal_ap
 GRANT UPDATE(reviewed_value,reviewed_at,conflict,reviewed_by,version) ON meal.recognition_fields TO meal_app;
 -- The isolated image CDR role can claim source-bound work and append sanitized variant evidence only.
 GRANT SELECT ON meal.media_assets,meal.media_asset_bindings,meal.media_intake_sources,
- meal.media_processing_jobs,meal.media_variants,meal.media_variant_bindings TO meal_media_worker;
+ meal.media_processing_jobs,meal.media_variants,meal.media_variant_bindings,meal.media_upload_reservations,
+ meal.media_worker_heartbeats TO meal_media_worker;
 GRANT UPDATE(status,attempt_count,available_at,lease_owner,lease_token,lease_until,result_code,
  result_evidence,completed_at,updated_at,version) ON meal.media_processing_jobs TO meal_media_worker;
 GRANT UPDATE(status,version) ON meal.media_assets TO meal_media_worker;
 GRANT INSERT ON meal.media_variants,meal.media_variant_bindings,meal.media_variant_evidence TO meal_media_worker;
+GRANT INSERT ON meal.media_processing_runs,meal.media_worker_heartbeats TO meal_media_worker;
+GRANT UPDATE(owner_id,state,observed_at,version) ON meal.media_worker_heartbeats TO meal_media_worker;
 COMMIT;

@@ -143,6 +143,17 @@ export class AccountMailProcessor {
         // bounded batch concurrently so later rows cannot expire while waiting
         // behind slow SMTP handshakes from earlier rows.
         await Promise.all(claimed.map((delivery) => this.process(delivery)));
+        await this.db
+            .transaction()
+            .setIsolationLevel('serializable')
+            .execute((tx) =>
+                sql`insert into meal.mail_worker_heartbeats(worker_kind,owner_id,state,observed_at,last_cycle_at,processed_count,last_accepted_at)
+              values('account_mail',${this.config.MAIL_WORKER_OWNER_ID},'ok',now(),now(),${claimed.length},
+                (select max(accepted_at) from meal.account_mail_deliveries))
+              on conflict(worker_kind) do update set owner_id=excluded.owner_id,state='ok',observed_at=excluded.observed_at,
+                last_cycle_at=excluded.last_cycle_at,processed_count=meal.mail_worker_heartbeats.processed_count+excluded.processed_count,
+                last_accepted_at=excluded.last_accepted_at,version=meal.mail_worker_heartbeats.version+1`.execute(tx),
+            );
         return claimed.length;
     }
 }

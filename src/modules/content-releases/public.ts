@@ -3,6 +3,7 @@ export { ContentReleasesService } from './content-releases.service.js';
 export {
     authorAchievementsSchema,
     authorReputationSchema,
+    dictionaryEntryPayloadSchema,
     publicReputationLevelsSchema,
     releaseDetailSchema,
     releaseHistorySchema,

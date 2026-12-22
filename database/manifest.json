@@ -2,9 +2,9 @@
     "schema": "meal",
     "database": "meal_planner_postgres",
     "postgresMajor": 18,
-    "domainTables": 224,
-    "totalTables": 229,
-    "foreignKeys": 523,
+    "domainTables": 231,
+    "totalTables": 236,
+    "foreignKeys": 533,
     "migrations": [
         {
             "version": 1,
@@ -215,6 +215,21 @@
             "version": 42,
             "file": "042_ai_zero_cost_provider_unknown.sql",
             "sha256": "f3a97f3a485b0c774613f32586b2f33f026908db4547e663dd9db85dc1802324"
+        },
+        {
+            "version": 43,
+            "file": "043_catalog_dictionary_materialization.sql",
+            "sha256": "c971caf7867899056585b1861e125f471a9b3ce87a2bfe940204554ab0e57947"
+        },
+        {
+            "version": 44,
+            "file": "044_notification_email_delivery.sql",
+            "sha256": "c29cb9b19fc367a3291186abbb84d5ac1b933f73efb1465bd10cdfe75ae79e44"
+        },
+        {
+            "version": 45,
+            "file": "045_staff_media_governance.sql",
+            "sha256": "549850fde83e5dc93bb8f97abdd08665335ab027cc1e3d500be8192d5b3b8a42"
         }
     ]
 }

@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { Kysely, PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import {
     MediaProcessor,
@@ -50,6 +50,15 @@ if (!config.enabled) {
         } catch {
             state = 'degraded';
             console.error('media_processor cycle_failed');
+        }
+        try {
+            await sql`insert into meal.media_worker_heartbeats(worker_kind,owner_id,state,observed_at)
+              values('image_cdr',${config.MEDIA_PROCESSOR_OWNER_ID},${state},now()) on conflict(worker_kind) do update set
+              owner_id=excluded.owner_id,state=excluded.state,observed_at=excluded.observed_at,
+              version=meal.media_worker_heartbeats.version+1`.execute(db);
+        } catch {
+            state = 'degraded';
+            console.error('media_processor heartbeat_failed');
         }
         await health(state);
         await new Promise((resolveDelay) => setTimeout(resolveDelay, config.MEDIA_PROCESSOR_POLL_MS));

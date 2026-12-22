@@ -55,12 +55,15 @@ await test('real HTTP success/errors conform to the schemas used in OpenAPI', as
                     if (other !== successStatus) assert.equal(operation.responses[other], undefined);
                 assert.ok(operation.responses['401']);
                 assert.ok(operation.responses['503']);
-                if (method !== 'get')
-                    assert.ok(
-                        operation.parameters?.some(
-                            (parameter) => 'name' in parameter && parameter.name === 'X-CSRF-Token',
-                        ),
+                if (method !== 'get') {
+                    const hasCsrf = operation.parameters?.some(
+                        (parameter) => 'name' in parameter && parameter.name === 'X-CSRF-Token',
                     );
+                    const providerWebhook =
+                        operation.operationId === 'EmailWebhookController_receive' ||
+                        operation.operationId === 'PaymentWebhookController_receive';
+                    assert.equal(Boolean(hasCsrf), !providerWebhook, operation.operationId);
+                }
             }
         assert.ok(document.components?.securitySchemes?.meal_user);
         assert.ok(document.components?.securitySchemes?.meal_staff);
@@ -85,6 +88,37 @@ await test('bulk import alone accepts a bounded payload above the ordinary JSON 
             payload: { padding: 'x'.repeat(8388608) },
         });
         assert.equal(oversized.statusCode, 413);
+    } finally {
+        await app.close();
+    }
+});
+
+await test('content release save accepts its documented large payload and CORS permits DELETE', async () => {
+    const app = await createApp(readConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }));
+    try {
+        const release = await app.inject({
+            method: 'PUT',
+            url: '/api/v1/admin/content-releases/00000000-0000-4000-8000-000000000001',
+            payload: { padding: 'x'.repeat(70000) },
+        });
+        assert.notEqual(release.statusCode, 413);
+        assert.ok([400, 401, 403, 503].includes(release.statusCode), String(release.statusCode));
+        const oversizedRelease = await app.inject({
+            method: 'PUT',
+            url: '/api/v1/admin/content-releases/00000000-0000-4000-8000-000000000001',
+            payload: { padding: 'x'.repeat(8 * 1024 * 1024) },
+        });
+        assert.equal(oversizedRelease.statusCode, 413);
+
+        const preflight = await app.inject({
+            method: 'OPTIONS',
+            url: '/api/v1/notification-push/subscriptions/00000000-0000-4000-8000-000000000001',
+            headers: {
+                origin: 'http://localhost:3000',
+                'access-control-request-method': 'DELETE',
+            },
+        });
+        assert.match(String(preflight.headers['access-control-allow-methods']), /(?:^|,\s*)DELETE(?:,|$)/);
     } finally {
         await app.close();
     }

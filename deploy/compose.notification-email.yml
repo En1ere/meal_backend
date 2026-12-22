@@ -1,0 +1,51 @@
+services:
+    backend:
+        environment:
+            NOTIFICATION_EMAIL_ENABLED: 'true'
+    notification-email-worker:
+        image: ${BACKEND_IMAGE:?immutable backend digest reference is required}
+        profiles: [notification-email]
+        init: true
+        user: node
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        pids_limit: 64
+        restart: unless-stopped
+        group_add: ['${MEAL_SECRETS_GID:-29001}']
+        environment:
+            NODE_ENV: production
+            NOTIFICATION_EMAIL_ENABLED: 'true'
+            DATABASE_URL_FILE: /run/secrets/notification_email_worker_database_url
+            SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+            SMTP_HOST: ${SMTP_HOST:?SMTP host is required}
+            SMTP_PORT: ${SMTP_PORT:-465}
+            SMTP_SECURE: ${SMTP_SECURE:-true}
+            SMTP_REQUIRE_TLS: 'true'
+            SMTP_USERNAME: ${SMTP_USERNAME:?SMTP username is required}
+            SMTP_FROM: ${SMTP_FROM:?SMTP from address is required}
+            SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
+            FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:?frontend HTTPS origin is required}
+            NOTIFICATION_EMAIL_WORKER_OWNER_ID: ${NOTIFICATION_EMAIL_WORKER_OWNER_ID:-notification-email-primary}
+            NOTIFICATION_EMAIL_WORKER_BATCH_SIZE: ${NOTIFICATION_EMAIL_WORKER_BATCH_SIZE:-10}
+            NOTIFICATION_EMAIL_WORKER_POLL_MS: ${NOTIFICATION_EMAIL_WORKER_POLL_MS:-2000}
+            NOTIFICATION_EMAIL_WORKER_LEASE_SECONDS: ${NOTIFICATION_EMAIL_WORKER_LEASE_SECONDS:-120}
+            SMTP_CONNECTION_TIMEOUT_MS: ${SMTP_CONNECTION_TIMEOUT_MS:-10000}
+            SMTP_SOCKET_TIMEOUT_MS: ${SMTP_SOCKET_TIMEOUT_MS:-15000}
+        secrets: [notification_email_worker_database_url, smtp_password]
+        tmpfs: ['/run/meal-notification-email-worker:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=2m']
+        depends_on:
+            postgres: { condition: service_healthy }
+        healthcheck:
+            test: [CMD, node, scripts/check-notification-email-worker-health.mjs]
+            interval: 15s
+            timeout: 3s
+            retries: 4
+            start_period: 20s
+        networks: [meal-db, meal-egress]
+        command: [node, scripts/run-notification-email-worker.mjs]
+secrets:
+    notification_email_worker_database_url:
+        file: ${NOTIFICATION_EMAIL_WORKER_DATABASE_URL_FILE:-/etc/meal-planner/secrets/notification-email-worker-database-url}
+    smtp_password:
+        file: ${SMTP_PASSWORD_FILE:-/etc/meal-planner/secrets/smtp-password}

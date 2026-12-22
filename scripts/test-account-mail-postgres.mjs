@@ -47,11 +47,19 @@ try {
     const boundary = await client.query(`select
       has_table_privilege(current_user,'meal.account_mail_deliveries','SELECT') as delivery_read,
       has_table_privilege(current_user,'meal.account_tokens','SELECT') as token_read,
+      has_column_privilege(current_user,'meal.account_tokens','token_ciphertext','SELECT') as token_ciphertext_read,
+      has_column_privilege(current_user,'meal.account_tokens','expires_at','SELECT') as token_expiry_read,
+      has_column_privilege(current_user,'meal.account_tokens','token_hash','SELECT') as token_hash_read,
+      has_column_privilege(current_user,'meal.account_tokens','email_target','SELECT') as token_email_read,
       has_table_privilege(current_user,'meal.password_credentials','SELECT') as credentials_read,
       has_table_privilege(current_user,'meal.sessions','SELECT') as sessions_read`);
     assert.deepEqual(boundary.rows[0], {
         delivery_read: true,
-        token_read: true,
+        token_read: false,
+        token_ciphertext_read: true,
+        token_expiry_read: true,
+        token_hash_read: false,
+        token_email_read: false,
         credentials_read: false,
         sessions_read: false,
     });
@@ -76,6 +84,7 @@ try {
          where id=$1 and status='processing' and lease_token=$2`,
         [deliveryId, leaseToken],
     );
+    await client.query('reset role');
     const result = await client.query(
         `select d.status,d.attempts,count(a.id)::int as recorded_attempts
          from meal.account_mail_deliveries d

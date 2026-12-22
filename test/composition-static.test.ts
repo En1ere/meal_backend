@@ -107,6 +107,7 @@ import {
     StaffSessionRouteGuard,
 } from '../src/modules/auth/public.js';
 import {
+    AdminMediaStorageController,
     DisabledMediaObjectStore,
     MEDIA_OBJECT_STORE,
     MediaStorageController,
@@ -124,6 +125,7 @@ import {
     DisabledEmailDeliveryProvider,
     DisabledWebPushDeliveryProvider,
     EMAIL_DELIVERY_PROVIDER,
+    EmailWebhookController,
     VapidWebPushProvider,
     WEB_PUSH_DELIVERY_PROVIDER,
 } from '../src/modules/delivery-infrastructure/public.js';
@@ -291,6 +293,7 @@ import {
     PAYMENT_PROVIDER,
     PAYMENT_REPOSITORY,
     PaymentApplicationService,
+    PaymentWebhookController,
     PostgresPaymentRepository,
     REFUND_PROVIDER,
 } from '../src/modules/payments/public.js';
@@ -853,7 +856,7 @@ void test('root composition delegates pilot and core providers without duplicate
     ).map(providerToken);
     const adminSupportExports = (Reflect.getMetadata(MODULE_METADATA.EXPORTS, AdminSupportCapabilityModule) ??
         []) as unknown[];
-    assert.deepEqual(adminSupportImports, []);
+    assert.deepEqual(adminSupportImports, [MediaStorageCapabilityModule]);
     assert.deepEqual(adminSupportControllers, [AdminSupportController]);
     assert.deepEqual(adminSupportProviders, [AdminSupportService]);
     assert.deepEqual(adminSupportExports, []);
@@ -1547,7 +1550,7 @@ void test('root composition delegates pilot and core providers without duplicate
         RefundProviderCapabilityModule,
         PaymentRepositoryCapabilityModule,
     ]);
-    assert.deepEqual(paymentApplicationControllers, []);
+    assert.deepEqual(paymentApplicationControllers, [PaymentWebhookController]);
     assert.deepEqual(paymentApplicationProviders, [PaymentApplicationService]);
     assert.deepEqual(paymentApplicationExports, [PaymentApplicationService]);
     const adminBillingImports = (Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminBillingCapabilityModule) ??
@@ -1770,10 +1773,10 @@ void test('root composition delegates pilot and core providers without duplicate
     ).map(providerToken);
     const mediaStorageExports = (Reflect.getMetadata(MODULE_METADATA.EXPORTS, MediaStorageCapabilityModule) ??
         []) as unknown[];
-    assert.deepEqual(mediaStorageImports, [MediaObjectStoreCapabilityModule]);
-    assert.deepEqual(mediaStorageControllers, [MediaStorageController]);
+    assert.deepEqual(mediaStorageImports, [MediaObjectStoreCapabilityModule, MalwareScannerProviderCapabilityModule]);
+    assert.deepEqual(mediaStorageControllers, [MediaStorageController, AdminMediaStorageController]);
     assert.deepEqual(mediaStorageProviders, [MediaStorageService]);
-    assert.deepEqual(mediaStorageExports, []);
+    assert.deepEqual(mediaStorageExports, [MediaStorageService]);
     assert.deepEqual(Reflect.getMetadata(GUARDS_METADATA, MediaStorageController), [UserSessionGuard]);
     const objectStorageImports = (Reflect.getMetadata(MODULE_METADATA.IMPORTS, ObjectStorageProviderCapabilityModule) ??
         []) as unknown[];
@@ -1871,7 +1874,7 @@ void test('root composition delegates pilot and core providers without duplicate
     const emailDeliveryExports = (Reflect.getMetadata(MODULE_METADATA.EXPORTS, EmailDeliveryProviderCapabilityModule) ??
         []) as unknown[];
     assert.deepEqual(emailDeliveryImports, []);
-    assert.deepEqual(emailDeliveryControllers, []);
+    assert.deepEqual(emailDeliveryControllers, [EmailWebhookController]);
     assert.deepEqual(emailDeliveryProviders, [DisabledEmailDeliveryProvider, EMAIL_DELIVERY_PROVIDER]);
     assert.deepEqual(emailDeliveryExports, [EMAIL_DELIVERY_PROVIDER]);
     const emailDeliveryAlias = emailDeliveryProviderMetadata.find(
@@ -2016,7 +2019,7 @@ void test('HTTP composition has exact root ownership and a unique reachable modu
     };
     visit(root);
 
-    assert.equal(controllerOwners.size, 70);
+    assert.equal(controllerOwners.size, 73);
     assert.equal(providerOwners.size, 159);
     for (const [controller, owners] of controllerOwners)
         assert.equal(owners.length, 1, `duplicate controller ${String(controller)}: ${owners.join(', ')}`);

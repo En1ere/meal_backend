@@ -154,6 +154,12 @@ export class MediaProcessorRepository {
                   ${kind},'passed',${variant.result.policyVersion},${JSON.stringify({ safetyEvidence: 'cdr_reencoded' })}::jsonb)`.execute(
                         tx,
                     );
+                await sql`update meal.media_assets a set status='clean',version=version+1 where a.id=${job.assetId}::uuid
+                  and a.status in ('quarantined','scanning') and exists(select 1 from meal.media_processing_jobs j
+                    where j.asset_id=a.id and j.kind='malware_scan' and j.status='succeeded')`.execute(tx);
+                await sql`update meal.media_assets a set status='ready',version=version+1 where a.id=${job.assetId}::uuid
+                  and a.status='clean' and exists(select 1 from meal.media_processing_jobs j
+                    where j.asset_id=a.id and j.kind='malware_scan' and j.status='succeeded')`.execute(tx);
             });
     }
 

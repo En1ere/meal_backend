@@ -55,6 +55,11 @@ export const billingViewSchema = z.strictObject({
             packageRemaining: z.number().int().min(0).nullable(),
         })
         .nullable(),
+    refundCapability: z.strictObject({
+        available: z.boolean(),
+        provider: z.string().nullable(),
+        reason: z.string().nullable(),
+    }),
     history: z.array(z.strictObject({ action: z.string(), reason: z.string(), at: z.string() })),
     notice: z.string(),
 });

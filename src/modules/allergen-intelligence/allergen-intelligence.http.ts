@@ -77,8 +77,8 @@ export class AdminAllergensController {
     @HttpCode(200)
     @ApiParam({ name: 'code', schema: { type: 'string', minLength: 1, maxLength: 80 } })
     @ApiBody({ schema: schema(allergenIconUploadSchema) })
-    upload(@Param('code') code: string, @Body() body: unknown) {
+    upload(@Param('code') code: string, @Body() body: unknown, @Req() req: Request) {
         z.string().min(1).max(80).parse(code);
-        return this.service.upload(body);
+        return this.service.upload(code, body, req.principal, req.id);
     }
 }
